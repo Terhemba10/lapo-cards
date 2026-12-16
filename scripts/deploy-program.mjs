@@ -1,7 +1,7 @@
-// Deploys the SBPF v3 program through an already initialised buffer account.
-// Needed because the Solana 3.1.9 CLI cannot read v3 binaries. Devnet only.
-// Usage: node deploy-program.mjs <buffer address>
-import { readFileSync } from "node:fs";
+// Deploys or upgrades the SBPF v3 program through a buffer account. Needed
+// because the Solana 3.1.9 CLI cannot read v3 binaries. Devnet only.
+// Usage: node deploy-program.mjs [existing buffer address]
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
   ComputeBudgetProgram, Connection, Keypair, PublicKey, sendAndConfirmTransaction,
   SystemProgram, SYSVAR_CLOCK_PUBKEY, SYSVAR_RENT_PUBKEY, Transaction, TransactionInstruction,
@@ -18,11 +18,36 @@ const key = (path) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileS
 const payer = key(`${homedir()}/.config/solana/id.json`);
 const programKey = key(new URL("../target/deploy/pink_slips-keypair.json", import.meta.url));
 const binary = readFileSync(new URL("../target/deploy/pink_slips.so", import.meta.url));
-const buffer = new PublicKey(process.argv[2]);
 const connection = new Connection(RPC, "confirmed");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if ((await connection.getGenesisHash()) !== DEVNET_GENESIS) throw new Error("not devnet");
+
+// A new buffer's key is saved so that an interrupted run resumes into it.
+const bufferFile = `${homedir()}/.config/solana/upgrade-buffer.json`;
+const bufferKey = !process.argv[2] && existsSync(bufferFile) ? key(bufferFile) : Keypair.generate();
+const buffer = process.argv[2] ? new PublicKey(process.argv[2]) : bufferKey.publicKey;
+const meta = (pubkey, isWritable, isSigner = false) => ({ pubkey, isWritable, isSigner });
+const loader = (keys, data) => new TransactionInstruction({ programId: LOADER, keys, data });
+const u32 = (n) => Buffer.from(Uint32Array.of(n).buffer);
+
+if (!(await connection.getAccountInfo(buffer))) {
+  if (process.argv[2]) throw new Error("buffer not found");
+  writeFileSync(bufferFile, JSON.stringify([...bufferKey.secretKey]), { mode: 0o600 });
+  const space = HEADER + binary.length;
+  const create = new Transaction().add(
+    SystemProgram.createAccount({
+      fromPubkey: payer.publicKey,
+      newAccountPubkey: buffer,
+      lamports: await connection.getMinimumBalanceForRentExemption(space),
+      space,
+      programId: LOADER,
+    }),
+    loader([meta(buffer, true), meta(payer.publicKey, false)], u32(0)), // InitializeBuffer
+  );
+  await sendAndConfirmTransaction(connection, create, [payer, bufferKey]);
+}
+console.log("buffer", buffer.toBase58());
 
 /** Offsets whose bytes in the buffer do not match the binary yet. */
 async function missing() {
@@ -72,34 +97,41 @@ for (let round = 1; ; round++) {
 }
 
 const [programData] = PublicKey.findProgramAddressSync([programKey.publicKey.toBuffer()], LOADER);
-const data = Buffer.alloc(12);
-data.writeUInt32LE(2, 0); // DeployWithMaxDataLen
-data.writeBigUInt64LE(BigInt(binary.length), 4);
-const meta = (pubkey, isWritable, isSigner = false) => ({ pubkey, isWritable, isSigner });
-const deploy = new Transaction().add(
-  ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
-  SystemProgram.createAccount({
-    fromPubkey: payer.publicKey,
-    newAccountPubkey: programKey.publicKey,
-    lamports: await connection.getMinimumBalanceForRentExemption(36),
-    space: 36,
-    programId: LOADER,
-  }),
-  new TransactionInstruction({
-    programId: LOADER,
-    keys: [
-      meta(payer.publicKey, true, true),
-      meta(programData, true),
-      meta(programKey.publicKey, true),
-      meta(buffer, true),
-      meta(SYSVAR_RENT_PUBKEY, false),
-      meta(SYSVAR_CLOCK_PUBKEY, false),
-      meta(SystemProgram.programId, false),
-      meta(payer.publicKey, false, true),
-    ],
-    data,
-  }),
-);
-const signature = await sendAndConfirmTransaction(connection, deploy, [payer, programKey]);
+const sysvars = [meta(SYSVAR_RENT_PUBKEY, false), meta(SYSVAR_CLOCK_PUBKEY, false)];
+const authority = meta(payer.publicKey, false, true);
+let release;
+if (await connection.getAccountInfo(programKey.publicKey)) {
+  // Upgrade. The buffer's rent is returned to the payer.
+  release = new Transaction().add(
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+    loader(
+      [meta(programData, true), meta(programKey.publicKey, true), meta(buffer, true),
+        meta(payer.publicKey, true), ...sysvars, authority],
+      u32(3),
+    ),
+  );
+} else {
+  const data = Buffer.alloc(12);
+  data.writeUInt32LE(2, 0); // DeployWithMaxDataLen
+  data.writeBigUInt64LE(BigInt(binary.length), 4);
+  release = new Transaction().add(
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+    SystemProgram.createAccount({
+      fromPubkey: payer.publicKey,
+      newAccountPubkey: programKey.publicKey,
+      lamports: await connection.getMinimumBalanceForRentExemption(36),
+      space: 36,
+      programId: LOADER,
+    }),
+    loader(
+      [meta(payer.publicKey, true, true), meta(programData, true), meta(programKey.publicKey, true),
+        meta(buffer, true), ...sysvars, meta(SystemProgram.programId, false), authority],
+      data,
+    ),
+  );
+}
+const signers = release.instructions.length > 2 ? [payer, programKey] : [payer];
+const signature = await sendAndConfirmTransaction(connection, release, signers);
+if (existsSync(bufferFile)) writeFileSync(bufferFile, JSON.stringify([...Keypair.generate().secretKey]));
 console.log("deployed", programKey.publicKey.toBase58(), "signature", signature);
 console.log("balance SOL", (await connection.getBalance(payer.publicKey)) / 1e9);

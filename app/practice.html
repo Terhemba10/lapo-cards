@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light"><title>Pink Slips</title>
+<style>
+:root{color-scheme:light;--pink:#e0196b;--ink:#171321;--mute:#6b6478;--line:#ece7f0;--bg:#fff;--soft:#faf7fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:960px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:26px;letter-spacing:-.5px}h1 b{color:var(--pink)}h2{font-size:16px;margin:22px 0 8px}
+.note{background:#fff6e0;border-radius:8px;padding:6px 10px;font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:8px 14px;cursor:pointer}
+button.on{border-color:var(--pink);box-shadow:0 0 0 2px #e0196b33}button.go{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.stat{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 14px}.stat span{color:var(--mute);font-size:12px;display:block}.stat strong{font-size:20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:10px}
+.card{border:2px solid var(--line);border-radius:14px;padding:14px 8px;text-align:center;background:#fff}
+.card strong{display:block;font-size:22px}.card small{color:var(--mute)}
+.r1{border-color:#4aa3ff}.r2{border-color:#9b5cf6}.r3{border-color:#f0a400;background:#fffaec}
+.arena{border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--soft)}
+.vs{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;text-align:center}
+.score{font:700 28px ui-monospace,monospace}.up{color:#0a8f4f}.down{color:#c4321c}
+canvas{width:100%;height:150px;background:#fff;border-radius:10px;margin-top:10px}
+#log{color:var(--mute);font-size:13px;padding-left:18px}
+</style></head><body><main>
+<header><h1>Pink <b>Slips</b></h1><div class="row"><button id="cSOL">SOL</button><button id="cUSDT">USDT</button></div></header>
+<p class="note"><b>Practice mode, simulated:</b> prices and opponents are made up, and no wallet or real money is involved. <a href="./index.html">Play on Solana devnet</a></p>
+<div class="stats">
+ <div class="stat"><span>Your chips</span><strong id="chips"></strong></div>
+ <div class="stat"><span>Jackpot (5 wins in a row)</span><strong id="jack"></strong></div>
+ <div class="stat"><span>Rank</span><strong id="rank"></strong></div>
+ <div class="stat"><span>Won / lost · streak</span><strong id="rec"></strong></div>
+</div>
+<h2>Cashier</h2><div class="row"><button id="buy">Buy 500 chips</button><button id="cash">Cash out 500 chips</button><span id="wallet"></span></div>
+<h2>Your cards</h2><div class="cards" id="cards"></div>
+<div class="row" style="margin-top:10px"><button id="pack">Open pack · 100 chips</button><small>Common 60% · Rare 25% · Epic 12% · Legendary 3%</small></div>
+<h2>Take a seat</h2>
+<div class="row" id="tables"></div>
+<div class="row" style="margin:10px 0"><button id="up">▲ Price goes up</button><button id="dn">▼ Price goes down</button><button class="go" id="play">Battle for pink slips</button></div>
+<small>Winner gets the pot minus 5% and keeps both cards. 80% of that 5% feeds the jackpot.</small>
+<h2>Arena</h2><div class="arena" id="arena">Pick a card, a table and a direction.</div>
+<h2>History</h2><ul id="log"></ul>
+</main><script>
+const TOK=['BTC','ETH','SOL','BONK','DOGE','WIF','PEPE','JUP'],RAR=['Common','Rare','Epic','Legendary'],BONUS=[0,1,3,6],
+TABLES=[['Bronze',50],['Silver',200],['Gold',1000]],PER={SOL:.0001,USDT:.01};
+const fresh=()=>({cur:'SOL',chips:{SOL:500,USDT:500},wallet:{SOL:1,USDT:100},jack:{SOL:0,USDT:0},cards:[[2,0]],wins:0,losses:0,streak:0,log:[]});
+let S=fresh();try{const v=JSON.parse(localStorage.getItem('pinkslips'));if(v&&v.cards)S=v}catch(e){}
+let sel=0,tier=0,up=true,busy=false;
+const $=id=>document.getElementById(id),save=()=>{try{localStorage.setItem('pinkslips',JSON.stringify(S))}catch(e){}};
+const rnd=n=>{const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n};
+const draw=()=>{const r=rnd(100);return[rnd(8),r<60?0:r<85?1:r<97?2:3]};
+const cardHTML=(c,extra='')=>`<div class="card r${c[1]} ${extra}"><strong>${TOK[c[0]]}</strong><small>${RAR[c[1]]} · +${BONUS[c[1]]} bp</small></div>`;
+const log=t=>{S.log.unshift(t);S.log.length=Math.min(S.log.length,8)};
+function render(){
+ const c=S.cur;sel=Math.min(sel,S.cards.length-1);
+ $('chips').textContent=S.chips[c]+' '+c+' chips';$('jack').textContent=S.jack[c]+' chips';
+ $('rank').textContent=S.wins>=25?'High Roller':S.wins>=10?'Shark':S.wins>=3?'Regular':'Rookie';
+ $('rec').textContent=`${S.wins} / ${S.losses} · ${S.streak}`;
+ $('wallet').textContent=`Practice wallet: ${+S.wallet[c].toFixed(4)} ${c} · 500 chips = ${500*PER[c]} ${c}`;
+ $('cSOL').classList.toggle('on',c==='SOL');$('cUSDT').classList.toggle('on',c==='USDT');
+ $('cards').innerHTML=S.cards.length?S.cards.map((x,i)=>`<button style="padding:0;border:0;background:none;border-radius:14px" class="${i===sel?'on':''}" data-i="${i}">${cardHTML(x)}</button>`).join(''):'<em>No cards. Open a pack.</em>';
+ $('cards').querySelectorAll('button').forEach(b=>b.onclick=()=>{sel=+b.dataset.i;render()});
+ $('tables').innerHTML=TABLES.map((t,i)=>`<button class="${i===tier?'on':''}" data-t="${i}">${t[0]} · ${t[1]} chips</button>`).join('');
+ $('tables').querySelectorAll('button').forEach(b=>b.onclick=()=>{tier=+b.dataset.t;render()});
+ $('up').classList.toggle('on',up);$('dn').classList.toggle('on',!up);
+ $('pack').disabled=busy||S.chips[c]<100||S.cards.length>=16;
+ $('play').disabled=busy||!S.cards.length||S.chips[c]<TABLES[tier][1];
+ $('buy').disabled=busy||S.wallet[c]<500*PER[c]-1e-9;$('cash').disabled=busy||S.chips[c]<500;
+ ['cSOL','cUSDT'].forEach(i=>$(i).disabled=busy);
+ $('log').innerHTML=S.log.map(x=>`<li>${x}</li>`).join('');
+}
+for(const c of ['SOL','USDT'])$('c'+c).onclick=()=>{S.cur=c;save();render()};
+$('buy').onclick=()=>{const c=S.cur;S.wallet[c]-=500*PER[c];S.chips[c]+=500;save();render()};
+$('cash').onclick=()=>{const c=S.cur;S.wallet[c]+=500*PER[c];S.chips[c]-=500;save();render()};
+$('up').onclick=()=>{up=true;render()};$('dn').onclick=()=>{up=false;render()};
+$('pack').onclick=()=>{const c=S.cur,card=draw();S.chips[c]-=100;S.jack[c]+=100;S.cards.push(card);sel=S.cards.length-1;log(`Pack: ${RAR[card[1]]} ${TOK[card[0]]}`);save();render()};
+$('play').onclick=()=>{
+ busy=true;const c=S.cur,stake=TABLES[tier][1],mine=S.cards.splice(sel,1)[0],theirs=draw(),myUp=up,botUp=rnd(2)===1;
+ S.chips[c]-=stake;render();
+ // Simulated 60 s battle, played at 6x speed. Both sides move by the same random process.
+ let t=0,a=0,b=0;const A=[0],B=[0],step=()=>(rnd(2001)-1000)/600;
+ $('arena').innerHTML=`<div class="vs"><div>${cardHTML(mine)}<small>You: ${myUp?'▲':'▼'}</small><div class="score" id="sa"></div></div><strong id="clock"></strong><div>${cardHTML(theirs)}<small>Rival: ${botUp?'▲':'▼'}</small><div class="score" id="sb"></div></div></div><canvas id="cv" width="900" height="150"></canvas><p id="result"></p>`;
+ const g=$('cv').getContext('2d');
+ const iv=setInterval(()=>{
+  t++;a+=step();b+=step();
+  if(theirs[0]===mine[0])b=a;
+  const sa=(myUp?a:-a)+BONUS[mine[1]],sb=(botUp?b:-b)+BONUS[theirs[1]];A.push(sa);B.push(sb);
+  for(const [id,v] of [['sa',sa],['sb',sb]]){$(id).textContent=(v>=0?'+':'')+v.toFixed(2)+' bp';$(id).className='score '+(v>=0?'up':'down')}
+  $('clock').textContent=(60-t)+'s';
+  const m=Math.max(5,...A.map(Math.abs),...B.map(Math.abs));g.clearRect(0,0,900,150);
+  for(const [L,col] of [[A,'#e0196b'],[B,'#6b6478']]){g.strokeStyle=col;g.lineWidth=3;g.beginPath();L.forEach((v,i)=>g[i?'lineTo':'moveTo'](i*15,75-v/m*68));g.stroke()}
+  if(t<60)return;clearInterval(iv);busy=false;
+  const pot=stake*2,rake=Math.floor(pot*.05),jc=Math.floor(rake*.8);let msg;
+  if(Math.abs(sa-sb)<1e-9){S.chips[c]+=stake;S.cards.push(mine);msg='Draw. Stakes and cards returned.'}
+  else{S.jack[c]+=jc;if(sa>sb){S.chips[c]+=pot-rake;S.cards.push(mine);if(S.cards.length<16)S.cards.push(theirs);S.wins++;S.streak++;msg=`You took the ${pot-rake}-chip pot and the rival's ${TOK[theirs[0]]} card.`;
+    if(S.streak>=5){S.chips[c]+=S.jack[c];msg+=` JACKPOT: +${S.jack[c]} chips!`;S.jack[c]=0;S.streak=0}}
+   else{S.losses++;S.streak=0;msg=`You lost ${stake} chips and your ${TOK[mine[0]]} card.`}}
+  if(!S.cards.length){S.cards.push([2,0]);msg+=' Here is a free common SOL card.'}
+  $('result').textContent=msg;log(msg);save();render();
+ },167);
+};
+render();
+</script></body></html>

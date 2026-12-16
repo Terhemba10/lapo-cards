@@ -242,7 +242,7 @@ pub mod pink_slips {
     pub fn pack_callback(ctx: Context<PackCallback>, randomness: [u8; 32]) -> Result<()> {
         let p = &mut ctx.accounts.player;
         require!(p.pack_pending, GameError::NoPack);
-        let (token, rarity) = roll_card(randomness[0], randomness[1]);
+        let (token, rarity) = roll_card(randomness[0], unbiased_roll(&randomness[1..]));
         p.push(Card { token, rarity })?;
         p.pack_pending = false;
         Ok(())

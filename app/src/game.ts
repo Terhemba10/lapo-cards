@@ -1,0 +1,233 @@
+// Reading game state from chain and building every action.
+import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import * as anchor from "@anchor-lang/core";
+import {
+  ata, base, DELEGATION, er, FEEDS, pda, program, PROGRAM_ID, send, sleep, TOKEN_PROGRAM, VRF_QUEUE,
+} from "./chain";
+import { gameWallet } from "./wallet";
+
+export const TOKENS = ["BTC", "ETH", "SOL", "BONK", "DOGE", "WIF", "PEPE", "JUP"];
+export const RARITIES = ["Common", "Rare", "Epic", "Legendary"];
+export const BONUS = [0n, 10_000n, 30_000n, 60_000n]; // 1e-8 price change
+export const STAKES = [50, 200, 1000];
+export const TIERS = ["Bronze", "Silver", "Gold"];
+export const PACK_PRICE = 100;
+export const SETTLE_WINDOW = 15;
+export const LAMPORTS_PER_CHIP = 100_000;
+
+export const me = gameWallet();
+const owner = me.publicKey;
+const player = pda.player(owner);
+const table = pda.table(owner);
+const onBase = program(base, owner);
+const onEr = program(er, owner);
+let usdtMint: PublicKey | null = null;
+
+export interface Card { token: number; rarity: number }
+export interface PlayerState {
+  chips: [number, number]; cards: Card[]; wins: number; losses: number; streak: number; packPending: boolean;
+}
+export interface TableState {
+  address: string; creator: PublicKey; challenger: PublicKey; stake: number; currency: number;
+  status: "empty" | "waiting" | "live"; cardA: Card; cardB: Card; upA: boolean; upB: boolean;
+  startA: bigint; startB: bigint; endsAt: number;
+}
+export interface Snapshot {
+  sol: number;
+  usdt: number;
+  /** none: not joined. base: cashier open. mixed: half way onto the rollup. rollup: playing. */
+  where: "none" | "base" | "mixed" | "rollup";
+  player: PlayerState | null;
+  myTable: TableState | null;
+  openTables: TableState[];
+  /** Live battles I am part of, on either side. */
+  battles: TableState[];
+  jackpot: [number, number];
+  prices: (bigint | null)[];
+}
+
+const decodePlayer = (p: any): PlayerState => ({
+  chips: [p.chips[0].toNumber(), p.chips[1].toNumber()],
+  cards: p.cards.slice(0, p.cardCount),
+  wins: p.wins, losses: p.losses, streak: p.streak, packPending: p.packPending,
+});
+const decodeTable = (address: PublicKey, t: any): TableState => ({
+  address: address.toBase58(),
+  creator: t.creator, challenger: t.challenger, stake: t.stake.toNumber(), currency: t.currency,
+  status: Object.keys(t.status)[0] as TableState["status"],
+  cardA: t.cardA, cardB: t.cardB, upA: t.upA, upB: t.upB,
+  startA: BigInt(t.startA.toString()), startB: BigInt(t.startB.toString()), endsAt: t.endsAt.toNumber(),
+});
+
+export async function read(): Promise<Snapshot> {
+  const [sol, accounts, tokens] = await Promise.all([
+    base.getBalance(owner),
+    base.getMultipleAccountsInfo([player, table]),
+    usdtBalance(),
+  ]);
+  const [p, t] = accounts;
+  const delegated = [p, t].map((a) => a?.owner.equals(DELEGATION) ?? false);
+  const where = !p ? "none" : delegated[0] && delegated[1] ? "rollup" : delegated[0] || delegated[1] ? "mixed" : "base";
+  const snap: Snapshot = {
+    sol, usdt: tokens, where, player: null, myTable: null, openTables: [], battles: [],
+    jackpot: [0, 0], prices: FEEDS.map(() => null),
+  };
+
+  const [feeds, house, all] = await Promise.all([
+    er.getMultipleAccountsInfo(FEEDS),
+    onEr.account.house.fetchNullable(pda.house()),
+    onEr.account.table.all(),
+  ]);
+  snap.prices = feeds.map((f) => (f && f.data.length >= 101 ? readI64(f.data, 73) : null));
+  if (house) snap.jackpot = [house.jackpot[0].toNumber(), house.jackpot[1].toNumber()];
+  const tables = all.map((x: any) => decodeTable(x.publicKey, x.account));
+  snap.openTables = tables.filter((x: TableState) => x.status === "waiting" && !x.creator.equals(owner));
+  snap.battles = tables.filter(
+    (x: TableState) => x.status === "live" && (x.creator.equals(owner) || x.challenger.equals(owner)),
+  );
+
+  if (p) {
+    // Each account lives on whichever layer currently owns it.
+    const playerData = await (delegated[0] ? onEr : onBase).account.player.fetchNullable(player);
+    if (playerData) snap.player = decodePlayer(playerData);
+    const tableData = await (delegated[1] ? onEr : onBase).account.table.fetchNullable(table);
+    if (tableData) snap.myTable = decodeTable(table, tableData);
+  }
+  return snap;
+}
+
+function readI64(data: Uint8Array, at: number): bigint {
+  return new DataView(data.buffer, data.byteOffset + at, 8).getBigInt64(0, true);
+}
+
+/** Same arithmetic as `score` in rules.rs. */
+export function score(start: bigint, end: bigint, up: boolean, rarity: number): bigint {
+  const change = ((end - start) * 100_000_000n) / start;
+  return (up ? change : -change) + BONUS[rarity];
+}
+
+async function mint(): Promise<PublicKey> {
+  usdtMint ??= (await onBase.account.config.fetch(pda.config())).usdtMint as PublicKey;
+  return usdtMint;
+}
+
+async function usdtBalance(): Promise<number> {
+  const info = await base.getAccountInfo(ata(await mint(), owner));
+  return info && info.owner.equals(TOKEN_PROGRAM) ? Number(readI64(info.data, 64)) / 1e6 : 0;
+}
+
+const n = (x: number) => new anchor.BN(x);
+const ix = (builder: any): Promise<TransactionInstruction> => builder.instruction();
+const usdtAccounts = async () => ({ owner, usdtMint: await mint(), ownerUsdt: ata(await mint(), owner) });
+
+export const join = async () =>
+  send(base, [await ix(onBase.methods.joinCasino().accountsPartial({ owner }))], me);
+
+export async function buy(currency: number, chips: number): Promise<string> {
+  if (currency === 0)
+    return send(base, [await ix(onBase.methods.buyChips(n(chips)).accountsPartial({ owner, player }))], me);
+  const accounts = await usdtAccounts();
+  return send(base, [await ix(onBase.methods.buyChipsUsdt(n(chips)).accountsPartial({ ...accounts, player }))], me);
+}
+
+export async function cashOut(currency: number, chips: number): Promise<string> {
+  if (currency === 0)
+    return send(base, [await ix(onBase.methods.cashOut(n(chips)).accountsPartial({ owner, player }))], me);
+  const accounts = await usdtAccounts();
+  return send(base, [await ix(onBase.methods.cashOutUsdt(n(chips)).accountsPartial({ ...accounts, player }))], me);
+}
+
+export const faucet = async () =>
+  send(base, [await ix(onBase.methods.usdtFaucet().accountsPartial(await usdtAccounts()))], me);
+
+/** Delegates whichever of player and table is still on the base layer. */
+export async function enterFloor(): Promise<string> {
+  const [p, t] = await base.getMultipleAccountsInfo([player, table]);
+  const instructions: TransactionInstruction[] = [];
+  if (p?.owner.equals(PROGRAM_ID))
+    instructions.push(await ix(onBase.methods.delegatePlayer().accountsPartial({ owner, player })));
+  if (t?.owner.equals(PROGRAM_ID))
+    instructions.push(await ix(onBase.methods.delegateTable().accountsPartial({ owner, table })));
+  const signature = await send(base, instructions, me);
+  await waitFor(async () => (await er.getMultipleAccountsInfo([player, table])).every(Boolean));
+  return signature;
+}
+
+export async function leaveFloor(): Promise<string> {
+  const signature = await send(er, [await ix(onEr.methods.leaveFloor().accountsPartial({ owner, player, table }))], me);
+  await waitFor(async () =>
+    (await base.getMultipleAccountsInfo([player, table])).every((a) => a?.owner.equals(PROGRAM_ID)), 120_000);
+  return signature;
+}
+
+export interface Draw { card: Card; request: string; callback: string | null }
+
+export async function openPack(currency: number): Promise<Draw> {
+  const house = pda.house();
+  const seed = crypto.getRandomValues(new Uint8Array(1))[0];
+  const request = await send(er, [await ix(onEr.methods.openPack(currency, seed).accountsPartial({
+    payer: owner, player, house, oracleQueue: VRF_QUEUE,
+  }))], me);
+  return finishDraw(request);
+}
+
+/** Waits for the VRF oracle to call back. */
+export async function finishDraw(request: string): Promise<Draw> {
+  let drawn: PlayerState | null = null;
+  await waitFor(async () => {
+    const p = decodePlayer(await onEr.account.player.fetch(player));
+    if (!p.packPending) drawn = p;
+    return drawn !== null;
+  });
+  // The oracle's callback is the newest successful transaction on the player.
+  const recent = await er.getSignaturesForAddress(player, { limit: 5 });
+  const callback = recent.find((s) => s.signature !== request && !s.err)?.signature ?? null;
+  const cards = drawn!.cards;
+  return { card: cards[cards.length - 1], request, callback };
+}
+
+export const openTable = async (currency: number, tier: number, card: number, up: boolean) =>
+  send(er, [await ix(onEr.methods.openTable(currency, tier, card, up).accountsPartial({ owner, player, table }))], me);
+
+export const closeTable = async () =>
+  send(er, [await ix(onEr.methods.closeTable().accountsPartial({ owner, player, table }))], me);
+
+export const challenge = async (t: TableState, card: number, up: boolean) =>
+  send(er, [await ix(onEr.methods.challenge(card, up).accountsPartial({
+    owner, player, table: new PublicKey(t.address),
+    feedA: FEEDS[t.cardA.token], feedB: FEEDS[(await myCard(card)).token],
+  }))], me);
+
+async function myCard(index: number): Promise<Card> {
+  const p = decodePlayer(await onEr.account.player.fetch(player));
+  const card = p.cards[index];
+  if (!card) throw new Error("you do not have that card");
+  return card;
+}
+
+export const settle = async (t: TableState) =>
+  send(er, [await ix(onEr.methods.settle().accountsPartial({
+    table: new PublicKey(t.address),
+    playerA: pda.player(t.creator),
+    playerB: pda.player(t.challenger),
+    house: pda.house(),
+    feedA: FEEDS[t.cardA.token], feedB: FEEDS[t.cardB.token],
+  }))], me);
+
+/** Returns the game wallet's spare SOL to an address the player types. */
+export async function withdraw(to: string): Promise<string> {
+  const toPubkey = new PublicKey(to.trim());
+  const lamports = (await base.getBalance(owner)) - 5000;
+  if (lamports <= 0) throw new Error("nothing to withdraw");
+  const transfer = new Transaction().add(SystemProgram.transfer({ fromPubkey: owner, toPubkey, lamports }));
+  return send(base, transfer.instructions, me);
+}
+
+async function waitFor(check: () => Promise<boolean>, timeoutMs = 60_000) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (await check().catch(() => false)) return;
+    await sleep(1000);
+  }
+  throw new Error("this is taking longer than expected; refresh in a moment");
+}

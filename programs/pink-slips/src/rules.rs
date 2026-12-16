@@ -18,6 +18,13 @@ pub const TOKENS: [u32; 8] = [1, 2, 6, 9, 13, 10, 4, 92];
 /// Score bonus per rarity, in 1e-8 price change (10_000 = 1 basis point).
 pub const RARITY_BONUS: [i64; 4] = [0, 10_000, 30_000, 60_000];
 
+/// A uniform value below 200, so that `% 100` in `roll_card` is exact. A single
+/// byte taken mod 100 would favour 0..=55 and skew the odds players are shown.
+pub fn unbiased_roll(bytes: &[u8]) -> u8 {
+    // All 31 bytes being 200 or more has a probability of about 4e-21.
+    bytes.iter().copied().find(|b| *b < 200).unwrap_or(0)
+}
+
 /// (token index, rarity) from two independent random values.
 pub fn roll_card(token_roll: u8, rarity_roll: u8) -> (u8, u8) {
     let rarity = match rarity_roll % 100 {
@@ -63,6 +70,20 @@ mod tests {
             n[roll_card(0, r).1 as usize] += 1;
         }
         assert_eq!(n, [60, 25, 12, 3]);
+    }
+
+    #[test]
+    fn a_random_byte_gives_exactly_the_shown_odds() {
+        let mut n = [0u32; 4];
+        for byte in 0..=255u8 {
+            // Bytes of 200 and over are skipped in favour of the next one.
+            if byte < 200 {
+                n[roll_card(0, unbiased_roll(&[byte])).1 as usize] += 1;
+            } else {
+                assert_eq!(unbiased_roll(&[byte, 7]), 7);
+            }
+        }
+        assert_eq!(n, [120, 50, 24, 6]); // 60 / 25 / 12 / 3 %
     }
 
     #[test]
