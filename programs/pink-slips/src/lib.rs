@@ -23,6 +23,9 @@ pub const HOUSE_SEED: &[u8] = b"house";
 pub const VAULT_SEED: &[u8] = b"vault";
 pub const CONFIG_SEED: &[u8] = b"config";
 pub const ORACLE_PROGRAM: Pubkey = pubkey!("PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd");
+/// The devnet ER validator. Players may not pick another one: whoever validates
+/// a delegated account can write its chip balance.
+pub const ER_VALIDATOR: Pubkey = pubkey!("MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57");
 pub const MAX_CARDS: usize = 16;
 
 #[ephemeral]
@@ -35,7 +38,18 @@ pub mod pink_slips {
     pub fn init_house(ctx: Context<InitHouse>) -> Result<()> {
         ctx.accounts.house.bump = ctx.bumps.house;
         ctx.accounts.config.usdt_mint = ctx.accounts.usdt_mint.key();
-        Ok(())
+        ctx.accounts.config.admin = ctx.accounts.payer.key();
+        // Keep the SOL vault rent-exempt, so small buys and a full cash-out cannot fail.
+        transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.key(),
+                Transfer {
+                    from: ctx.accounts.payer.to_account_info(),
+                    to: ctx.accounts.vault.to_account_info(),
+                },
+            ),
+            Rent::get()?.minimum_balance(0),
+        )
     }
 
     /// Creates the player and their table, with one free starter card.
@@ -134,7 +148,7 @@ pub mod pink_slips {
         ctx.accounts.delegate_player(
             &ctx.accounts.owner,
             &[PLAYER_SEED, ctx.accounts.owner.key().as_ref()],
-            config(ctx.remaining_accounts),
+            config(),
         )?;
         Ok(())
     }
@@ -143,14 +157,15 @@ pub mod pink_slips {
         ctx.accounts.delegate_table(
             &ctx.accounts.owner,
             &[TABLE_SEED, ctx.accounts.owner.key().as_ref()],
-            config(ctx.remaining_accounts),
+            config(),
         )?;
         Ok(())
     }
 
+    /// Admin only.
     pub fn delegate_house(ctx: Context<DelegateHouse>) -> Result<()> {
         ctx.accounts
-            .delegate_house(&ctx.accounts.payer, &[HOUSE_SEED], config(ctx.remaining_accounts))?;
+            .delegate_house(&ctx.accounts.payer, &[HOUSE_SEED], config())?;
         Ok(())
     }
 
@@ -320,9 +335,9 @@ pub mod pink_slips {
     }
 }
 
-fn config(remaining: &[AccountInfo]) -> DelegateConfig {
+fn config() -> DelegateConfig {
     DelegateConfig {
-        validator: remaining.first().map(|a| a.key()),
+        validator: Some(ER_VALIDATOR),
         ..Default::default()
     }
 }
@@ -370,9 +385,10 @@ impl Player {
         *c = c.checked_sub(amount).ok_or(GameError::NotEnoughChips)?;
         Ok(())
     }
-    /// Space is reserved for staked cards so they can always come back.
+    /// Space is reserved for staked cards so they can always come back, and for a
+    /// pack still being drawn so its callback cannot fail.
     fn has_room(&self) -> bool {
-        ((self.card_count + self.escrowed) as usize) < MAX_CARDS
+        ((self.card_count + self.escrowed + self.pack_pending as u8) as usize) < MAX_CARDS
     }
     fn give_back(&mut self, c: Card) -> Result<()> {
         self.escrowed -= 1;
@@ -433,6 +449,7 @@ pub struct House {
 #[derive(InitSpace)]
 pub struct Config {
     pub usdt_mint: Pubkey,
+    pub admin: Pubkey,
 }
 
 #[derive(Accounts)]
@@ -444,6 +461,13 @@ pub struct InitHouse<'info> {
     #[account(init, payer = payer, space = 8 + Config::INIT_SPACE, seeds = [CONFIG_SEED], bump)]
     pub config: Account<'info, Config>,
     pub usdt_mint: Account<'info, Mint>,
+    #[account(mut, seeds = [VAULT_SEED], bump)]
+    pub vault: SystemAccount<'info>,
+    /// Only the wallet that can upgrade the program may set up the house.
+    #[account(constraint = program.programdata_address()? == Some(program_data.key()) @ GameError::NotAdmin)]
+    pub program: Program<'info, crate::program::PinkSlips>,
+    #[account(constraint = program_data.upgrade_authority_address == Some(payer.key()) @ GameError::NotAdmin)]
+    pub program_data: Account<'info, ProgramData>,
     pub system_program: Program<'info, System>,
 }
 
@@ -518,8 +542,10 @@ pub struct DelegateTable<'info> {
 #[delegate]
 #[derive(Accounts)]
 pub struct DelegateHouse<'info> {
-    #[account(mut)]
+    #[account(mut, address = config.admin @ GameError::NotAdmin)]
     pub payer: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump)]
+    pub config: Account<'info, Config>,
     /// CHECK: seeds checked
     #[account(mut, del, seeds = [HOUSE_SEED], bump)]
     pub house: UncheckedAccount<'info>,
@@ -627,4 +653,6 @@ pub enum GameError {
     BadCurrency,
     #[msg("finish your live battles first")]
     CardInPlay,
+    #[msg("admin only")]
+    NotAdmin,
 }
