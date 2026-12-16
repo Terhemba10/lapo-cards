@@ -1,0 +1,77 @@
+//! Pure game rules, kept free of Solana types so they can be unit tested.
+
+pub const LAMPORTS_PER_CHIP: u64 = 100_000; // 1 SOL = 10,000 chips
+pub const USDT_UNITS_PER_CHIP: u64 = 10_000; // 1 USDT (6 decimals) = 100 chips
+pub const SOL: usize = 0;
+pub const USDT: usize = 1;
+pub const PACK_PRICE: u64 = 100;
+pub const TABLE_STAKES: [u64; 3] = [50, 200, 1_000]; // Bronze, Silver, Gold
+pub const RAKE_BPS: u64 = 500; // 5% of the pot
+pub const JACKPOT_SHARE_BPS: u64 = 8_000; // 80% of the rake
+pub const JACKPOT_STREAK: u8 = 5;
+pub const BATTLE_SECONDS: i64 = 60;
+pub const SETTLE_WINDOW: i64 = 15;
+
+/// Pyth Lazer ids: BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP
+pub const TOKENS: [u32; 8] = [1, 2, 6, 9, 13, 10, 4, 92];
+
+/// Score bonus per rarity, in 1e-8 price change (10_000 = 1 basis point).
+pub const RARITY_BONUS: [i64; 4] = [0, 10_000, 30_000, 60_000];
+
+/// (token index, rarity) from two independent random values.
+pub fn roll_card(token_roll: u8, rarity_roll: u8) -> (u8, u8) {
+    let rarity = match rarity_roll % 100 {
+        0..=59 => 0,  // 60% common
+        60..=84 => 1, // 25% rare
+        85..=96 => 2, // 12% epic
+        _ => 3,       // 3% legendary
+    };
+    (token_roll % TOKENS.len() as u8, rarity)
+}
+
+/// Price move in the chosen direction, plus the card's rarity bonus.
+pub fn score(start: i64, end: i64, up: bool, rarity: u8) -> i64 {
+    let change = (end as i128 - start as i128) * 100_000_000 / start as i128;
+    let signed = if up { change } else { -change };
+    signed.clamp(i64::MIN as i128 / 2, i64::MAX as i128 / 2) as i64 + RARITY_BONUS[rarity as usize]
+}
+
+/// (winner payout, jackpot cut, house cut). The three always add up to the pot.
+pub fn split_pot(stake: u64) -> (u64, u64, u64) {
+    let pot = stake * 2;
+    let rake = pot * RAKE_BPS / 10_000;
+    let jackpot = rake * JACKPOT_SHARE_BPS / 10_000;
+    (pot - rake, jackpot, rake - jackpot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pot_is_never_created_or_lost() {
+        for s in TABLE_STAKES {
+            let (w, j, h) = split_pot(s);
+            assert_eq!(w + j + h, s * 2);
+        }
+    }
+
+    #[test]
+    fn rarity_odds_match_what_players_are_told() {
+        let mut n = [0u32; 4];
+        for r in 0..100u8 {
+            n[roll_card(0, r).1 as usize] += 1;
+        }
+        assert_eq!(n, [60, 25, 12, 3]);
+    }
+
+    #[test]
+    fn down_calls_win_when_price_falls() {
+        assert!(score(100_000, 99_000, false, 0) > score(100_000, 99_000, true, 0));
+    }
+
+    #[test]
+    fn rarity_breaks_a_flat_market() {
+        assert!(score(5, 5, true, 3) > score(5, 5, true, 0));
+    }
+}
