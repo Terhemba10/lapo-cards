@@ -7,6 +7,116 @@
   },
   "instructions": [
     {
+      "name": "buy_card",
+      "docs": [
+        "The buyer states what they saw. If the listing differs in any way, nothing",
+        "is paid. A second buyer of the same listing finds it no longer active."
+      ],
+      "discriminator": [
+        113,
+        142,
+        149,
+        246,
+        22,
+        115,
+        156,
+        154
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  121,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "listing",
+          "writable": true
+        },
+        {
+          "name": "seller_player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  121,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "listing.seller",
+                "account": "Listing"
+              }
+            ]
+          }
+        },
+        {
+          "name": "house",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  111,
+                  117,
+                  115,
+                  101
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "price",
+          "type": "u64"
+        },
+        {
+          "name": "currency",
+          "type": "u8"
+        },
+        {
+          "name": "token",
+          "type": "u8"
+        },
+        {
+          "name": "rarity",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "buy_chips",
       "docs": [
         "Devnet SOL in, SOL chips out."
@@ -273,6 +383,58 @@
         {
           "name": "chips",
           "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "cancel_listing",
+      "discriminator": [
+        41,
+        183,
+        50,
+        232,
+        230,
+        233,
+        157,
+        70
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  121,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "listing",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "_slot",
+          "type": "u8"
         }
       ]
     },
@@ -696,6 +858,43 @@
       "args": []
     },
     {
+      "name": "create_listing",
+      "docs": [
+        "Creates one of the player's listing slots, on the base layer."
+      ],
+      "discriminator": [
+        18,
+        168,
+        45,
+        24,
+        191,
+        31,
+        117,
+        54
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "listing",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "slot",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "delegate_house",
       "docs": [
         "Admin only."
@@ -897,6 +1096,179 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "delegate_listing",
+      "discriminator": [
+        61,
+        47,
+        244,
+        138,
+        186,
+        210,
+        38,
+        112
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "buffer_listing",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "listing"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                221,
+                135,
+                231,
+                121,
+                229,
+                20,
+                89,
+                122,
+                47,
+                82,
+                137,
+                19,
+                111,
+                209,
+                78,
+                228,
+                78,
+                196,
+                167,
+                142,
+                124,
+                171,
+                92,
+                123,
+                6,
+                57,
+                109,
+                120,
+                220,
+                240,
+                70,
+                155
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegation_record_listing",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "listing"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "delegation_metadata_listing",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "listing"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "listing",
+          "writable": true
+        },
+        {
+          "name": "owner_program",
+          "address": "FumJ9JdqKD2LoVM1uP85dFtNZWwrdyeepvAanFWDNaft"
+        },
+        {
+          "name": "delegation_program",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "slot",
+          "type": "u8"
+        }
+      ]
     },
     {
       "name": "delegate_player",
@@ -1514,6 +1886,74 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "list_card",
+      "docs": [
+        "The card leaves the collection while listed, so it cannot also be staked.",
+        "A staked card has already left it, so it cannot be listed."
+      ],
+      "discriminator": [
+        113,
+        226,
+        80,
+        193,
+        197,
+        19,
+        75,
+        161
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  121,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "listing",
+          "writable": true
+        }
+      ],
+      "args": [
+        {
+          "name": "_slot",
+          "type": "u8"
+        },
+        {
+          "name": "card",
+          "type": "u8"
+        },
+        {
+          "name": "currency",
+          "type": "u8"
+        },
+        {
+          "name": "price",
+          "type": "u64"
+        }
+      ]
     },
     {
       "name": "open_pack",
@@ -2162,6 +2602,19 @@
       ]
     },
     {
+      "name": "Listing",
+      "discriminator": [
+        218,
+        32,
+        50,
+        73,
+        43,
+        134,
+        26,
+        58
+      ]
+    },
+    {
       "name": "Player",
       "discriminator": [
         205,
@@ -2262,12 +2715,42 @@
     {
       "code": 6014,
       "name": "CardInPlay",
-      "msg": "finish your live battles first"
+      "msg": "finish your battles and cancel your listings first"
     },
     {
       "code": 6015,
       "name": "NotAdmin",
       "msg": "admin only"
+    },
+    {
+      "code": 6016,
+      "name": "NotListed",
+      "msg": "that card is not listed"
+    },
+    {
+      "code": 6017,
+      "name": "AlreadyListed",
+      "msg": "that listing slot is already in use"
+    },
+    {
+      "code": 6018,
+      "name": "PriceChanged",
+      "msg": "the listing changed, check the price again"
+    },
+    {
+      "code": 6019,
+      "name": "OwnListing",
+      "msg": "you cannot buy your own card"
+    },
+    {
+      "code": 6020,
+      "name": "BadPrice",
+      "msg": "price must be between 20 and 1000000 chips"
+    },
+    {
+      "code": 6021,
+      "name": "BadSlot",
+      "msg": "unknown listing slot"
     }
   ],
   "types": [
@@ -2331,6 +2814,45 @@
           },
           {
             "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Listing",
+      "docs": [
+        "One listing slot. A new account type, so existing accounts are unchanged."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "seller",
+            "type": "pubkey"
+          },
+          {
+            "name": "price",
+            "type": "u64"
+          },
+          {
+            "name": "currency",
+            "type": "u8"
+          },
+          {
+            "name": "card",
+            "type": {
+              "defined": {
+                "name": "Card"
+              }
+            }
+          },
+          {
+            "name": "active",
+            "type": "bool"
+          },
+          {
+            "name": "slot",
             "type": "u8"
           }
         ]

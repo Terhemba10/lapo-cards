@@ -25,7 +25,7 @@ let usdtMint: PublicKey | null = null;
 
 export interface Card { token: number; rarity: number }
 export interface PlayerState {
-  chips: [number, number]; cards: Card[]; wins: number; losses: number; streak: number; packPending: boolean;
+  chips: [number, number]; cards: Card[]; wins: number; losses: number; streak: number; packPending: boolean; escrowed: number;
 }
 export interface TableState {
   address: string; creator: PublicKey; challenger: PublicKey; stake: number; currency: number;
@@ -49,7 +49,7 @@ export interface Snapshot {
 const decodePlayer = (p: any): PlayerState => ({
   chips: [p.chips[0].toNumber(), p.chips[1].toNumber()],
   cards: p.cards.slice(0, p.cardCount),
-  wins: p.wins, losses: p.losses, streak: p.streak, packPending: p.packPending,
+  wins: p.wins, losses: p.losses, streak: p.streak, packPending: p.packPending, escrowed: p.escrowed,
 });
 const decodeTable = (address: PublicKey, t: any): TableState => ({
   address: address.toBase58(),
@@ -222,6 +222,77 @@ export async function withdraw(to: string): Promise<string> {
   const transfer = new Transaction().add(SystemProgram.transfer({ fromPubkey: owner, toPubkey, lamports }));
   return send(base, transfer.instructions, me);
 }
+
+// ---------- card market ----------
+
+export const MARKET_SLOTS = 4;
+export const MIN_PRICE = 20;
+export const MAX_PRICE = 1_000_000;
+
+export interface Listing {
+  address: string; seller: PublicKey; price: number; currency: number; card: Card; active: boolean; slot: number;
+}
+
+const listingKey = (seller: PublicKey, slot: number) =>
+  PublicKey.findProgramAddressSync(
+    [new TextEncoder().encode("listing"), seller.toBytes(), Uint8Array.of(slot)], PROGRAM_ID)[0];
+
+/** Same arithmetic as `split_sale` in rules.rs. */
+export function splitSale(price: number) {
+  const fee = Math.floor((price * 500) / 10_000);
+  const jackpot = Math.floor((fee * 8_000) / 10_000);
+  return { fee, jackpot, house: fee - jackpot, seller: price - fee };
+}
+
+export async function listings(): Promise<Listing[]> {
+  const all = await onEr.account.listing.all();
+  return all
+    .map((x: any) => ({
+      address: x.publicKey.toBase58(), seller: x.account.seller, price: x.account.price.toNumber(),
+      currency: x.account.currency, card: x.account.card, active: x.account.active, slot: x.account.slot,
+    }))
+    .filter((l: Listing) => l.active)
+    .sort((a: Listing, b: Listing) => a.address.localeCompare(b.address));
+}
+
+/** Finds an unused listing slot, creating and delegating it on first use. */
+async function freeSlot(): Promise<number> {
+  const keys = Array.from({ length: MARKET_SLOTS }, (_, i) => listingKey(owner, i));
+  const onChain = await base.getMultipleAccountsInfo(keys);
+  for (let slot = 0; slot < MARKET_SLOTS; slot++) {
+    const info = onChain[slot];
+    if (info?.owner.equals(DELEGATION)) {
+      const data = await onEr.account.listing.fetch(keys[slot]);
+      if (!data.active) return slot;
+      continue;
+    }
+    const accounts = { owner, listing: keys[slot] };
+    const instructions = info ? [] : [await ix(onBase.methods.createListing(slot).accountsPartial(accounts))];
+    instructions.push(await ix(onBase.methods.delegateListing(slot).accountsPartial(accounts)));
+    await send(base, instructions, me);
+    await waitFor(async () => (await er.getAccountInfo(keys[slot])) !== null);
+    return slot;
+  }
+  throw new Error(`you can list at most ${MARKET_SLOTS} cards at once`);
+}
+
+export async function listCard(card: number, currency: number, price: number): Promise<string> {
+  const slot = await freeSlot();
+  return send(er, [await ix(onEr.methods.listCard(slot, card, currency, n(price))
+    .accountsPartial({ owner, player, listing: listingKey(owner, slot) }))], me);
+}
+
+export const cancelListing = async (slot: number) =>
+  send(er, [await ix(onEr.methods.cancelListing(slot)
+    .accountsPartial({ owner, player, listing: listingKey(owner, slot) }))], me);
+
+/** `seen` must be exactly what was on screen: the program rejects any difference. */
+export const buyCard = async (seen: { seller: PublicKey; slot: number; price: number; currency: number; card: Card }) =>
+  send(er, [await ix(onEr.methods.buyCard(n(seen.price), seen.currency, seen.card.token, seen.card.rarity)
+    .accountsPartial({
+      owner, player, listing: listingKey(seen.seller, seen.slot),
+      sellerPlayer: pda.player(seen.seller), house: pda.house(),
+    }))], me);
 
 async function waitFor(check: () => Promise<boolean>, timeoutMs = 60_000) {
   const end = Date.now() + timeoutMs;

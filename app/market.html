@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Pink Slips · Card market (devnet)</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Card <b>Market</b> <span class="tag">devnet</span></h1>
+      <a href="./index.html" id="back">Back to the game</a>
+    </header>
+    <p class="note">Solana <b>devnet</b> only: chips and cards have no real value. Sales run on MagicBlock's Ephemeral Rollup.</p>
+    <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+    <p id="me">Connecting to devnet…</p>
+    <section id="sell" class="panel" hidden>
+      <h2 style="margin-top:0">Sell a card</h2>
+      <form id="form" class="row">
+        <label>Card <select id="card"></select></label>
+        <label>Paid in <select id="currency"><option value="0">SOL chips</option><option value="1">USDT chips</option></select></label>
+        <label>Price <input id="price" type="number" min="20" max="1000000" step="1" value="100" inputmode="numeric"></label>
+        <button class="go" id="list">List card</button>
+      </form>
+      <p id="fee" aria-live="polite"></p>
+      <small>A listed card leaves your collection until it sells or you cancel, so you cannot stake it. To change a price, cancel and list again.</small>
+    </section>
+    <h2>Your listings</h2>
+    <div id="mine"><p><small>None.</small></p></div>
+    <h2>For sale</h2>
+    <div id="market"><p><small>Loading…</small></p></div>
+  </main>
+  <script type="module" src="/src/market.ts"></script>
+</body>
+</html>

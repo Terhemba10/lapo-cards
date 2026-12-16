@@ -23,6 +23,7 @@ pub const HOUSE_SEED: &[u8] = b"house";
 pub const VAULT_SEED: &[u8] = b"vault";
 pub const CONFIG_SEED: &[u8] = b"config";
 pub const FAUCET_SEED: &[u8] = b"faucet";
+pub const LISTING_SEED: &[u8] = b"listing";
 /// 100 test USDT (6 decimals) per faucet call.
 pub const FAUCET_AMOUNT: u64 = 100_000_000;
 pub const ORACLE_PROGRAM: Pubkey = pubkey!("PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd");
@@ -355,6 +356,74 @@ pub mod pink_slips {
         t.challenger = Pubkey::default();
         Ok(())
     }
+
+    // ---------- card market ----------
+
+    /// Creates one of the player's listing slots, on the base layer.
+    pub fn create_listing(ctx: Context<CreateListing>, slot: u8) -> Result<()> {
+        require!(slot < MARKET_SLOTS, GameError::BadSlot);
+        let l = &mut ctx.accounts.listing;
+        l.seller = ctx.accounts.owner.key();
+        l.slot = slot;
+        Ok(())
+    }
+
+    pub fn delegate_listing(ctx: Context<DelegateListing>, slot: u8) -> Result<()> {
+        ctx.accounts.delegate_listing(
+            &ctx.accounts.owner,
+            &[LISTING_SEED, ctx.accounts.owner.key().as_ref(), &[slot]],
+            config(),
+        )?;
+        Ok(())
+    }
+
+    /// The card leaves the collection while listed, so it cannot also be staked.
+    /// A staked card has already left it, so it cannot be listed.
+    pub fn list_card(ctx: Context<ManageListing>, _slot: u8, card: u8, currency: u8, price: u64) -> Result<()> {
+        require!((currency as usize) < 2, GameError::BadCurrency);
+        require!((MIN_PRICE..=MAX_PRICE).contains(&price), GameError::BadPrice);
+        let l = &mut ctx.accounts.listing;
+        require!(!l.active, GameError::AlreadyListed);
+        l.card = ctx.accounts.player.take(card)?;
+        l.currency = currency;
+        l.price = price;
+        l.active = true;
+        Ok(())
+    }
+
+    pub fn cancel_listing(ctx: Context<ManageListing>, _slot: u8) -> Result<()> {
+        let l = &mut ctx.accounts.listing;
+        require!(l.active, GameError::NotListed);
+        ctx.accounts.player.give_back(l.card)?;
+        l.active = false;
+        Ok(())
+    }
+
+    /// The buyer states what they saw. If the listing differs in any way, nothing
+    /// is paid. A second buyer of the same listing finds it no longer active.
+    pub fn buy_card(ctx: Context<BuyCard>, price: u64, currency: u8, token: u8, rarity: u8) -> Result<()> {
+        let l = &mut ctx.accounts.listing;
+        require!(l.active, GameError::NotListed);
+        require_keys_neq!(l.seller, ctx.accounts.owner.key(), GameError::OwnListing);
+        require!(
+            l.price == price && l.currency == currency && l.card.token == token && l.card.rarity == rarity,
+            GameError::PriceChanged
+        );
+        let buyer = &mut ctx.accounts.player;
+        require!(buyer.has_room(), GameError::CollectionFull);
+        buyer.spend(currency, price)?;
+        buyer.push(l.card)?;
+
+        let (payout, jackpot_cut, house_cut) = split_sale(price);
+        let c = currency as usize;
+        let seller = &mut ctx.accounts.seller_player;
+        seller.escrowed -= 1;
+        seller.chips[c] += payout;
+        ctx.accounts.house.jackpot[c] += jackpot_cut;
+        ctx.accounts.house.fees[c] += house_cut;
+        l.active = false;
+        Ok(())
+    }
 }
 
 fn config() -> DelegateConfig {
@@ -666,6 +735,62 @@ pub struct Settle<'info> {
     pub feed_b: UncheckedAccount<'info>,
 }
 
+/// One listing slot. A new account type, so existing accounts are unchanged.
+#[account]
+#[derive(InitSpace)]
+pub struct Listing {
+    pub seller: Pubkey,
+    pub price: u64,
+    pub currency: u8,
+    pub card: Card,
+    pub active: bool,
+    pub slot: u8,
+}
+
+#[derive(Accounts)]
+#[instruction(slot: u8)]
+pub struct CreateListing<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(init, payer = owner, space = 8 + Listing::INIT_SPACE, seeds = [LISTING_SEED, owner.key().as_ref(), &[slot]], bump)]
+    pub listing: Account<'info, Listing>,
+    pub system_program: Program<'info, System>,
+}
+
+#[delegate]
+#[derive(Accounts)]
+#[instruction(slot: u8)]
+pub struct DelegateListing<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    /// CHECK: seeds checked
+    #[account(mut, del, seeds = [LISTING_SEED, owner.key().as_ref(), &[slot]], bump)]
+    pub listing: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+#[instruction(slot: u8)]
+pub struct ManageListing<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut, seeds = [PLAYER_SEED, owner.key().as_ref()], bump)]
+    pub player: Account<'info, Player>,
+    #[account(mut, seeds = [LISTING_SEED, owner.key().as_ref(), &[slot]], bump)]
+    pub listing: Account<'info, Listing>,
+}
+
+#[derive(Accounts)]
+pub struct BuyCard<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut, seeds = [PLAYER_SEED, owner.key().as_ref()], bump)]
+    pub player: Account<'info, Player>,
+    #[account(mut, seeds = [LISTING_SEED, listing.seller.as_ref(), &[listing.slot]], bump)]
+    pub listing: Account<'info, Listing>,
+    #[account(mut, seeds = [PLAYER_SEED, listing.seller.as_ref()], bump)]
+    pub seller_player: Account<'info, Player>,
+    #[account(mut, seeds = [HOUSE_SEED], bump = house.bump)]
+    pub house: Account<'info, House>,
+}
+
 #[error_code]
 pub enum GameError {
     #[msg("math overflow")]
@@ -696,8 +821,20 @@ pub enum GameError {
     StalePrice,
     #[msg("currency must be SOL or USDT")]
     BadCurrency,
-    #[msg("finish your live battles first")]
+    #[msg("finish your battles and cancel your listings first")]
     CardInPlay,
     #[msg("admin only")]
     NotAdmin,
+    #[msg("that card is not listed")]
+    NotListed,
+    #[msg("that listing slot is already in use")]
+    AlreadyListed,
+    #[msg("the listing changed, check the price again")]
+    PriceChanged,
+    #[msg("you cannot buy your own card")]
+    OwnListing,
+    #[msg("price must be between 20 and 1000000 chips")]
+    BadPrice,
+    #[msg("unknown listing slot")]
+    BadSlot,
 }

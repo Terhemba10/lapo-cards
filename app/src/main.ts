@@ -1,61 +1,25 @@
 import "./polyfill";
-import { explorerAccount, explorerTx, PROGRAM_ID } from "./chain";
+import { explorerAccount, PROGRAM_ID } from "./chain";
 import * as game from "./game";
 import { browserWallets, onWalletsChanged, seat, topUp } from "./wallet";
 import type { Card, Snapshot, TableState } from "./game";
+import { $, cardHtml, escape, history, link, runner, short, status } from "./ui";
 
-const { TOKENS, RARITIES, STAKES, TIERS, BONUS, PACK_PRICE, SETTLE_WINDOW } = game;
-const $ = (id: string) => document.getElementById(id)!;
+const { TOKENS, RARITIES, STAKES, TIERS, PACK_PRICE, SETTLE_WINDOW } = game;
 
 let snap: Snapshot | null = null;
 let currency = 0, tier = 0, cardIndex = 0, up = true;
-let busy = false;
 let lastHtml = "";
-const history: string[] = [];
 const autoSettled = new Set<string>();
+const { state, act } = runner(() => render(), () => refresh());
 
 const unit = () => (currency === 0 ? "SOL" : "USDT");
-const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`;
-const link = (sig: string, rollup: boolean, label = "explorer") =>
-  `<a href="${explorerTx(sig, rollup)}" target="_blank" rel="noopener">${label}</a>`;
-
-function status(html: string, bad = false) {
-  const el = $("status");
-  el.innerHTML = html;
-  el.hidden = !html;
-  el.classList.toggle("bad", bad);
-}
-
-/** Runs one action at a time, so a double click cannot send twice. */
-async function act(label: string, fn: () => Promise<string | void>, onRollup = true) {
-  if (busy) return;
-  busy = true;
-  render();
-  status(`${label}…`);
-  try {
-    const signature = await fn();
-    const done = signature ? `${label}: done · ${link(signature, onRollup)}` : "";
-    status(done);
-    if (signature) history.unshift(done);
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    const declined = /reject|declin|cancel/i.test(message);
-    status(declined ? `${label}: you declined it in your wallet. Nothing was sent.` : `${label} failed: ${escape(message)}`, true);
-  } finally {
-    busy = false;
-    await refresh();
-  }
-}
-
-const cardHtml = (c: Card) =>
-  `<span class="card r${c.rarity}"><strong>${TOKENS[c.token]}</strong><small>${RARITIES[c.rarity]} · +${Number(BONUS[c.rarity]) / 1e4} bp</small></span>`;
 const arrow = (isUp: boolean) => (isUp ? "▲ up" : "▼ down");
 const price = (p: bigint | null) =>
   p === null ? "…" : (Number(p) / 1e8).toLocaleString("en-US", { maximumSignificantDigits: 7 });
 const bp = (v: bigint) => `${v >= 0n ? "+" : ""}${(Number(v) / 1e4).toFixed(2)} bp`;
 const button = (action: string, label: string, opts: { arg?: string | number; off?: boolean; cls?: string } = {}) =>
-  `<button data-act="${action}" data-arg="${opts.arg ?? ""}" class="${opts.cls ?? ""}" ${busy || opts.off ? "disabled" : ""}>${label}</button>`;
+  `<button data-act="${action}" data-arg="${opts.arg ?? ""}" class="${opts.cls ?? ""}" ${state.busy || opts.off ? "disabled" : ""}>${label}</button>`;
 
 function walletPanel(s: Snapshot) {
   const wallets = browserWallets();
@@ -128,12 +92,17 @@ function floorHtml(s: Snapshot) {
   ${s.openTables.map((t) => `<div class="table-row">
       <span><strong>${TOKENS[t.cardA.token]}</strong> ${RARITIES[t.cardA.rarity]} ${arrow(t.upA)} · ${t.stake} ${t.currency === 0 ? "SOL" : "USDT"} chips ·
         <code>${short(t.creator.toBase58())}</code></span>
-      ${button("challenge", card ? `Challenge with ${TOKENS[card.token]} ${up ? "▲" : "▼"}` : "Need a card",
+      ${button("challenge",
+        !card ? "Need a card"
+          : p.chips[t.currency] < t.stake ? `Need ${t.stake} ${t.currency === 0 ? "SOL" : "USDT"} chips`
+          : `Challenge with ${TOKENS[card.token]} ${up ? "▲" : "▼"}`,
         { arg: t.address, cls: "go", off: !card || p.chips[t.currency] < t.stake })}
     </div>`).join("") || "<p><small>No open tables right now. Open one, or use a second browser.</small></p>"}
   <h2>Leave the floor</h2>
-  <div class="row">${button("leave", "Leave to cash out", { off: seated || s.battles.length > 0 || p.packPending })}
-    <small>Buying and cashing out happen on the base layer.</small></div>`;
+  <div class="row">${button("leave", "Leave to cash out", { off: seated || s.battles.length > 0 || p.packPending || p.escrowed > 0 })}
+    <small>${p.escrowed > 0 && !seated && !s.battles.length
+      ? `Cancel your <a href="./market.html${location.search}">market listings</a> first.`
+      : "Buying and cashing out happen on the base layer."}</small></div>`;
 }
 
 function cashierHtml(s: Snapshot) {
@@ -215,7 +184,7 @@ function autoSettle(s: Snapshot) {
   const now = Date.now() / 1000;
   for (const t of s.battles) {
     const key = `${t.address}:${t.endsAt}`;
-    if (busy || now < t.endsAt + 1 || now > t.endsAt + SETTLE_WINDOW || autoSettled.has(key)) continue;
+    if (state.busy || now < t.endsAt + 1 || now > t.endsAt + SETTLE_WINDOW || autoSettled.has(key)) continue;
     autoSettled.add(key);
     // The other player's browser may get there first, which is fine.
     game.settle(t).then((sig) => history.unshift(`Settled · ${link(sig, true)}`)).catch(() => {}).finally(refresh);
@@ -229,21 +198,24 @@ const actions: Record<string, (arg: string) => void> = {
   dir: (a) => { up = a === "up"; },
   copy: () => navigator.clipboard.writeText(game.me.publicKey.toBase58())
     .then(() => status("Address copied."), () => status("Could not copy. Select the address instead.", true)),
-  topup: (name) => act(`Send SOL from ${escape(name)}`, () => topUp(name, game.me.publicKey, 200_000_000), false),
+  topup: (name) => act(`Send SOL from ${escape(name)}`, () => topUp(name, game.me.publicKey, 200_000_000), { rollup: false }),
   withdraw: () => {
     const to = prompt("Devnet address to send this game wallet's SOL to:");
-    if (to) act("Withdraw", () => game.withdraw(to), false);
+    if (to) act("Withdraw", () => game.withdraw(to), { rollup: false });
   },
-  join: () => act("Join", game.join, false),
-  buy: () => act("Buy 500 chips", () => game.buy(currency, 500), false),
-  cashout: () => act("Cash out", () => game.cashOut(currency, snap!.player!.chips[currency]), false),
-  faucet: () => act("Test USDT faucet", game.faucet, false),
-  enter: () => act("Enter the floor", game.enterFloor, false),
+  join: () => act("Join", game.join, { rollup: false }),
+  buy: () => act("Buy 500 chips", () => game.buy(currency, 500), { rollup: false }),
+  cashout: () => act("Cash out", () => game.cashOut(currency, snap!.player!.chips[currency]), { rollup: false }),
+  faucet: () => act("Test USDT faucet", game.faucet, { rollup: false }),
+  enter: () => act("Enter the floor", game.enterFloor, { rollup: false }),
   leave: () => act("Leave the floor (can take a minute)", game.leaveFloor),
-  pack: () => act("Open pack", async () => {
-    const draw = await game.openPack(currency);
-    history.unshift(`Pack: ${RARITIES[draw.card.rarity]} ${TOKENS[draw.card.token]}. Verify this draw: ${link(draw.request, true, "request")}${draw.callback ? ` · ${link(draw.callback, true, "VRF callback")}` : ""}`);
-  }),
+  pack: () => {
+    let result = "";
+    act("Open pack", async () => {
+      const draw = await game.openPack(currency);
+      result = `You drew a ${RARITIES[draw.card.rarity]} ${TOKENS[draw.card.token]}. Verify this draw: ${link(draw.request, true, "request")}${draw.callback ? ` · ${link(draw.callback, true, "VRF callback")}` : ""}`;
+    }, { done: () => result });
+  },
   open: () => act("Open table", () => game.openTable(currency, tier, cardIndex, up)),
   close: () => act("Cancel table", game.closeTable),
   challenge: (address) => act("Challenge", () => {
@@ -265,6 +237,8 @@ document.addEventListener("click", (e) => {
   render();
 });
 
+// Keep the chosen seat when moving to the market.
+($("market") as HTMLAnchorElement).href = `./market.html${location.search}`;
 onWalletsChanged(render);
 refresh();
 setInterval(() => {

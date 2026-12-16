@@ -11,6 +11,10 @@ pub const JACKPOT_SHARE_BPS: u64 = 8_000; // 80% of the rake
 pub const JACKPOT_STREAK: u8 = 5;
 pub const BATTLE_SECONDS: i64 = 60;
 pub const SETTLE_WINDOW: i64 = 15;
+/// Market listings a player can have at once, and the allowed price in chips.
+pub const MARKET_SLOTS: u8 = 4;
+pub const MIN_PRICE: u64 = 20; // the smallest price with a fee of at least 1 chip
+pub const MAX_PRICE: u64 = 1_000_000;
 
 /// Pyth Lazer ids: BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP
 pub const TOKENS: [u32; 8] = [1, 2, 6, 9, 13, 10, 4, 92];
@@ -51,6 +55,14 @@ pub fn split_pot(stake: u64) -> (u64, u64, u64) {
     (pot - rake, jackpot, rake - jackpot)
 }
 
+/// (seller payout, jackpot cut, house cut) for a market sale. Same fee and split
+/// as the tables. The three always add up to the price.
+pub fn split_sale(price: u64) -> (u64, u64, u64) {
+    let fee = price * RAKE_BPS / 10_000;
+    let jackpot = fee * JACKPOT_SHARE_BPS / 10_000;
+    (price - fee, jackpot, fee - jackpot)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,6 +96,16 @@ mod tests {
             }
         }
         assert_eq!(n, [120, 50, 24, 6]); // 60 / 25 / 12 / 3 %
+    }
+
+    #[test]
+    fn a_sale_takes_five_percent_and_loses_nothing() {
+        assert_eq!(split_sale(1_000), (950, 40, 10));
+        for price in [MIN_PRICE, 21, 99, 101, 12_345, MAX_PRICE] {
+            let (seller, jackpot, house) = split_sale(price);
+            assert_eq!(seller + jackpot + house, price);
+            assert!(jackpot + house >= 1);
+        }
     }
 
     #[test]

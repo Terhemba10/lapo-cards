@@ -38,3 +38,5 @@ input { width: 110px; }
 code { font-size: 12px; overflow-wrap: anywhere; }
 small { color: var(--mute); }
 ul { padding-left: 18px; color: var(--mute); font-size: 13px; }
+button, input, select { font: inherit; }
+select { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 10px; padding: 8px 10px; min-height: 40px; max-width: 100%; }
