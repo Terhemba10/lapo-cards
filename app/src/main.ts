@@ -269,5 +269,6 @@ onWalletsChanged(render);
 refresh();
 setInterval(() => {
   render(); // countdown
+  if (snap) autoSettle(snap); // the settle window is short, even in a background tab
   if (document.visibilityState === "visible") refresh();
 }, 1500);
