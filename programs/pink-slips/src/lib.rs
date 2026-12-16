@@ -1,7 +1,7 @@
 use anchor_lang::prelude::*;
 use anchor_lang::system_program::{transfer, Transfer};
 use anchor_spl::associated_token::AssociatedToken;
-use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};
+use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, TransferChecked};
 use ephemeral_rollups_sdk::{
     anchor::{commit, delegate, ephemeral, vrf, vrf_callback},
     cpi::DelegateConfig,
@@ -15,13 +15,16 @@ use ephemeral_rollups_sdk::{
 pub mod rules;
 use rules::*;
 
-declare_id!("11111111111111111111111111111111"); // replaced by `anchor keys sync`
+declare_id!("FumJ9JdqKD2LoVM1uP85dFtNZWwrdyeepvAanFWDNaft");
 
 pub const PLAYER_SEED: &[u8] = b"player";
 pub const TABLE_SEED: &[u8] = b"table";
 pub const HOUSE_SEED: &[u8] = b"house";
 pub const VAULT_SEED: &[u8] = b"vault";
 pub const CONFIG_SEED: &[u8] = b"config";
+pub const FAUCET_SEED: &[u8] = b"faucet";
+/// 100 test USDT (6 decimals) per faucet call.
+pub const FAUCET_AMOUNT: u64 = 100_000_000;
 pub const ORACLE_PROGRAM: Pubkey = pubkey!("PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd");
 /// The devnet ER validator. Players may not pick another one: whoever validates
 /// a delegated account can write its chip balance.
@@ -49,6 +52,25 @@ pub mod pink_slips {
                 },
             ),
             Rent::get()?.minimum_balance(0),
+        )
+    }
+
+    /// Devnet only: mints worthless test USDT to the caller. The mint authority
+    /// is this program's faucet PDA.
+    pub fn usdt_faucet(ctx: Context<Faucet>) -> Result<()> {
+        let bump = [ctx.bumps.faucet];
+        let seeds: &[&[&[u8]]] = &[&[FAUCET_SEED, &bump]];
+        token::mint_to(
+            CpiContext::new(
+                ctx.accounts.token_program.key(),
+                MintTo {
+                    mint: ctx.accounts.usdt_mint.to_account_info(),
+                    to: ctx.accounts.owner_usdt.to_account_info(),
+                    authority: ctx.accounts.faucet.to_account_info(),
+                },
+            )
+            .with_signer(seeds),
+            FAUCET_AMOUNT,
         )
     }
 
@@ -468,6 +490,29 @@ pub struct InitHouse<'info> {
     pub program: Program<'info, crate::program::PinkSlips>,
     #[account(constraint = program_data.upgrade_authority_address == Some(payer.key()) @ GameError::NotAdmin)]
     pub program_data: Account<'info, ProgramData>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct Faucet<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, address = config.usdt_mint)]
+    pub usdt_mint: Account<'info, Mint>,
+    /// CHECK: PDA that signs as mint authority
+    #[account(seeds = [FAUCET_SEED], bump)]
+    pub faucet: UncheckedAccount<'info>,
+    #[account(
+        init_if_needed,
+        payer = owner,
+        associated_token::mint = usdt_mint,
+        associated_token::authority = owner
+    )]
+    pub owner_usdt: Account<'info, TokenAccount>,
+    pub token_program: Program<'info, Token>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
 }
 

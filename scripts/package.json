@@ -1,0 +1,15 @@
+{
+  "name": "pink-slips-scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "node deploy-house.mjs",
+    "recover": "node recover-test-sol.mjs",
+    "test": "node e2e.mjs"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "1.0.2",
+    "@solana/spl-token": "^0.4",
+    "@solana/web3.js": "^1.98"
+  }
+}

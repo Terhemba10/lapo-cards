@@ -2,7 +2,7 @@
 anchor_version = "1.0.2"
 
 [programs.devnet]
-pink_slips = "11111111111111111111111111111111"
+pink_slips = "FumJ9JdqKD2LoVM1uP85dFtNZWwrdyeepvAanFWDNaft"
 
 [provider]
 cluster = "devnet"
