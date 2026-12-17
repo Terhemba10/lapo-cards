@@ -6,13 +6,9 @@ import {
 } from "./chain";
 import { gameWallet } from "./wallet";
 
+export { STAKES, TIERS, PACK_PRICE, SETTLE_WINDOW } from "./rules";
 export const TOKENS = ["BTC", "ETH", "SOL", "BONK", "DOGE", "WIF", "PEPE", "JUP"];
 export const RARITIES = ["Common", "Rare", "Epic", "Legendary"];
-export const BONUS = [0n, 10_000n, 30_000n, 60_000n]; // 1e-8 price change
-export const STAKES = [50, 200, 1000];
-export const TIERS = ["Bronze", "Silver", "Gold"];
-export const PACK_PRICE = 100;
-export const SETTLE_WINDOW = 15;
 export const LAMPORTS_PER_CHIP = 100_000;
 
 export const me = gameWallet();
@@ -100,11 +96,7 @@ function readI64(data: Uint8Array, at: number): bigint {
   return new DataView(data.buffer, data.byteOffset + at, 8).getBigInt64(0, true);
 }
 
-/** Same arithmetic as `score` in rules.rs. */
-export function score(start: bigint, end: bigint, up: boolean, rarity: number): bigint {
-  const change = ((end - start) * 100_000_000n) / start;
-  return (up ? change : -change) + BONUS[rarity];
-}
+export { score } from "./rules";
 
 async function mint(): Promise<PublicKey> {
   usdtMint ??= (await onBase.account.config.fetch(pda.config())).usdtMint as PublicKey;
@@ -237,12 +229,7 @@ const listingKey = (seller: PublicKey, slot: number) =>
   PublicKey.findProgramAddressSync(
     [new TextEncoder().encode("listing"), seller.toBytes(), Uint8Array.of(slot)], PROGRAM_ID)[0];
 
-/** Same arithmetic as `split_sale` in rules.rs. */
-export function splitSale(price: number) {
-  const fee = Math.floor((price * 500) / 10_000);
-  const jackpot = Math.floor((fee * 8_000) / 10_000);
-  return { fee, jackpot, house: fee - jackpot, seller: price - fee };
-}
+export { splitSale } from "./rules";
 
 export async function listings(): Promise<Listing[]> {
   const all = await onEr.account.listing.all();

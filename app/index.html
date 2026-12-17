@@ -3,24 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>Lapo · Solana devnet</title>
-  <link rel="stylesheet" href="/src/style.css">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Lapo Cards: stake a token card, call the market, win theirs. Solana devnet, test tokens only.">
+  <title>Lapo Cards · Solana devnet</title>
 </head>
 <body>
-  <main>
-    <header>
-      <h1>La<b>po</b> <span class="tag">devnet</span></h1>
-      <div class="row">
-        <button data-act="currency" data-arg="0" id="cur0">SOL</button>
-        <button data-act="currency" data-arg="1" id="cur1">test USDT</button>
-      </div>
-    </header>
-    <p class="note">Solana <b>devnet</b> only: test tokens with no value. Prices are live from MagicBlock's oracle.
-      <a href="./practice.html">Try the simulated practice mode</a> · <a href="./market.html" id="market">Card market</a></p>
-    <p id="status" class="status" role="status" aria-live="polite" hidden></p>
-    <div id="app"><p>Connecting to devnet…</p></div>
-  </main>
-  <script type="module" src="/src/main.ts"></script>
+  <div id="root"></div>
+  <div id="layer"></div>
+  <script type="module" src="/src/app.ts"></script>
 </body>
 </html>

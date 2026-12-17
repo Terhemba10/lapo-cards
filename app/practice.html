@@ -1,30 +1,30 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light"><title>Lapo · practice mode (simulated)</title>
+<meta name="color-scheme" content="dark"><title>Lapo Cards · practice mode (simulated)</title>
 <style>
-:root{color-scheme:light;--pink:#e0196b;--ink:#171321;--mute:#6b6478;--line:#ece7f0;--bg:#fff;--soft:#faf7fb}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+:root{color-scheme:dark;--pink:#ff3d8b;--ink:#eef1ff;--mute:#9aa4cf;--line:#2a3366;--bg:#0c1020;--soft:#141a33;--gold:#ffc83d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 400px at 80% -10%,#2a1740,transparent 70%),var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}a{color:#ff7ab3}
 main{max-width:960px;margin:0 auto;padding:16px}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 h1{margin:0;font-size:26px;letter-spacing:-.5px}h1 b{color:var(--pink)}h2{font-size:16px;margin:22px 0 8px}
-.note{background:#fff6e0;border-radius:8px;padding:6px 10px;font-size:13px}
-button{font:inherit;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:8px 14px;cursor:pointer}
-button.on{border-color:var(--pink);box-shadow:0 0 0 2px #e0196b33}button.go{background:var(--pink);border-color:var(--pink);color:#fff;font-weight:600}
+.note{background:#3a2e12;color:#ffe3a1;border:1px solid #6b5420;border-radius:8px;padding:8px 12px;font-size:13px}
+button{font:inherit;border:1px solid var(--line);background:#181f3f;color:var(--ink);border-radius:10px;padding:8px 14px;cursor:pointer}
+button.on{border-color:var(--pink);box-shadow:0 0 0 2px #ff3d8b55}button.go{background:linear-gradient(135deg,#ff3d8b,#d4227a);border-color:var(--pink);color:#fff;font-weight:700}
 button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
 .stat{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 14px}.stat span{color:var(--mute);font-size:12px;display:block}.stat strong{font-size:20px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(116px,1fr));gap:10px}
-.card{border:2px solid var(--line);border-radius:14px;padding:14px 8px;text-align:center;background:#fff}
+.card{border:2px solid #4b5688;border-radius:14px;padding:14px 8px;text-align:center;background:#171d3b}
 .card strong{display:block;font-size:22px}.card small{color:var(--mute)}
-.r1{border-color:#4aa3ff}.r2{border-color:#9b5cf6}.r3{border-color:#f0a400;background:#fffaec}
+.r1{border-color:#4da3ff;box-shadow:0 0 14px #4da3ff40}.r2{border-color:#b45cff;box-shadow:0 0 16px #b45cff55}.r3{border-color:var(--gold);background:#2b2412;box-shadow:0 0 20px #ffc83d66}
 .arena{border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--soft)}
 .vs{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;text-align:center}
-.score{font:700 28px ui-monospace,monospace}.up{color:#0a8f4f}.down{color:#c4321c}
-canvas{width:100%;height:150px;background:#fff;border-radius:10px;margin-top:10px}
+.score{font:700 28px ui-monospace,monospace}.up{color:#2ee59d}.down{color:#ff6a5c}
+canvas{width:100%;height:150px;background:#0f1530;border-radius:10px;margin-top:10px}
 #log{color:var(--mute);font-size:13px;padding-left:18px}
 </style></head><body><main>
-<header><h1>La<b>po</b></h1><div class="row"><button id="cSOL">SOL</button><button id="cUSDT">USDT</button></div></header>
+<header><h1>Lapo <b>Cards</b> <small style="font-size:14px;color:var(--mute)">practice</small></h1><div class="row"><button id="cSOL">SOL</button><button id="cUSDT">USDT</button></div></header>
 <p class="note"><b>Practice mode, simulated:</b> prices and opponents are made up, and no wallet or real money is involved. <a href="./index.html">Play on Solana devnet</a></p>
 <div class="stats">
  <div class="stat"><span>Your chips</span><strong id="chips"></strong></div>
@@ -59,7 +59,7 @@ function render(){
  $('rec').textContent=`${S.wins} / ${S.losses} · ${S.streak}`;
  $('wallet').textContent=`Practice wallet: ${+S.wallet[c].toFixed(4)} ${c} · 500 chips = ${500*PER[c]} ${c}`;
  $('cSOL').classList.toggle('on',c==='SOL');$('cUSDT').classList.toggle('on',c==='USDT');
- $('cards').innerHTML=S.cards.length?S.cards.map((x,i)=>`<button style="padding:0;border:0;background:none;border-radius:14px" class="${i===sel?'on':''}" data-i="${i}">${cardHTML(x)}</button>`).join(''):'<em>No cards. Open a pack.</em>';
+ $('cards').innerHTML=S.cards.length?S.cards.map((x,i)=>`<button style="padding:0;border:0;background:none;border-radius:14px;color:inherit" class="${i===sel?'on':''}" data-i="${i}">${cardHTML(x)}</button>`).join(''):'<em>No cards. Open a pack.</em>';
  $('cards').querySelectorAll('button').forEach(b=>b.onclick=()=>{sel=+b.dataset.i;render()});
  $('tables').innerHTML=TABLES.map((t,i)=>`<button class="${i===tier?'on':''}" data-t="${i}">${t[0]} · ${t[1]} chips</button>`).join('');
  $('tables').querySelectorAll('button').forEach(b=>b.onclick=()=>{tier=+b.dataset.t;render()});
@@ -89,7 +89,7 @@ $('play').onclick=()=>{
   for(const [id,v] of [['sa',sa],['sb',sb]]){$(id).textContent=(v>=0?'+':'')+v.toFixed(2)+' bp';$(id).className='score '+(v>=0?'up':'down')}
   $('clock').textContent=(60-t)+'s';
   const m=Math.max(5,...A.map(Math.abs),...B.map(Math.abs));g.clearRect(0,0,900,150);
-  for(const [L,col] of [[A,'#e0196b'],[B,'#6b6478']]){g.strokeStyle=col;g.lineWidth=3;g.beginPath();L.forEach((v,i)=>g[i?'lineTo':'moveTo'](i*15,75-v/m*68));g.stroke()}
+  for(const [L,col] of [[A,'#ff3d8b'],[B,'#4dd2ff']]){g.strokeStyle=col;g.lineWidth=3;g.beginPath();L.forEach((v,i)=>g[i?'lineTo':'moveTo'](i*15,75-v/m*68));g.stroke()}
   if(t<60)return;clearInterval(iv);busy=false;
   const pot=stake*2,rake=Math.floor(pot*.05),jc=Math.floor(rake*.8);let msg;
   if(Math.abs(sa-sb)<1e-9){S.chips[c]+=stake;S.cards.push(mine);msg='Draw. Stakes and cards returned.'}

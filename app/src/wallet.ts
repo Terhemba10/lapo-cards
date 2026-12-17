@@ -31,13 +31,43 @@ export const browserWallets = () =>
 
 export const onWalletsChanged = (fn: () => void) => getWallets().on("register", fn);
 
-/** Asks the browser wallet to send devnet SOL to the game wallet. */
-export async function topUp(name: string, to: PublicKey, lamports: number): Promise<string> {
+// ---------- connected browser wallet (Phantom, Solflare, ...) ----------
+// It only moves devnet SOL in and out of the game wallet. Game moves never ask it for a signature.
+const REMEMBER = "lapo-wallet";
+let current: { wallet: any; account: any } | null = null;
+
+export interface Connected { name: string; address: string }
+export const connectedWallet = (): Connected | null =>
+  current ? { name: current.wallet.name, address: current.account.address } : null;
+
+export async function connectWallet(name: string, silent = false): Promise<Connected> {
   const wallet = browserWallets().find((w) => w.name === name);
-  if (!wallet) throw new Error("wallet not found");
-  const { accounts } = await (wallet.features["standard:connect"] as any).connect();
-  const account = accounts[0];
-  if (!account) throw new Error("the wallet shared no account");
+  if (!wallet) throw new Error("that wallet is not available in this browser");
+  const { accounts } = await (wallet.features["standard:connect"] as any).connect(silent ? { silent: true } : undefined);
+  if (!accounts?.[0]) throw new Error("the wallet shared no account");
+  current = { wallet, account: accounts[0] };
+  try { localStorage.setItem(REMEMBER, name); } catch { /* storage blocked */ }
+  return connectedWallet()!;
+}
+
+/** Reconnects without a popup if the player connected before and the wallet still allows it. */
+export async function reconnect(): Promise<void> {
+  if (current) return;
+  let name: string | null = null;
+  try { name = localStorage.getItem(REMEMBER); } catch { /* storage blocked */ }
+  if (name && browserWallets().some((w) => w.name === name)) await connectWallet(name, true).catch(() => {});
+}
+
+export async function disconnectWallet(): Promise<void> {
+  try { await (current?.wallet.features["standard:disconnect"] as any)?.disconnect(); } catch { /* ignore */ }
+  current = null;
+  try { localStorage.removeItem(REMEMBER); } catch { /* storage blocked */ }
+}
+
+/** Asks the connected wallet to send devnet SOL to the game wallet. */
+export async function topUp(to: PublicKey, lamports: number): Promise<string> {
+  if (!current) throw new Error("connect a wallet first");
+  const { wallet, account } = current;
   const from = new PublicKey(account.address);
   const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: from, toPubkey: to, lamports }));
   tx.feePayer = from;

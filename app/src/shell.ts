@@ -32,6 +32,8 @@ export interface ShellState {
   wallet: string | null;
   chips: number | null;
   currency: 0 | 1;
+  /** "game" when the address shown is the game wallet, not a connected wallet. */
+  walletKind?: "wallet" | "game";
   /** Small gold badge on a nav item, e.g. a live battle. */
   badges?: Record<string, string>;
 }
@@ -40,7 +42,7 @@ export const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 export function sidebarHtml(s: ShellState): string {
   return `<aside class="side" id="side">
-    <a class="logo" href="#home"><span class="mark">${ICONS.cards.replace("<svg", '<svg width="18" height="18" style="color:#fff"')}</span><span>La<b>po</b></span></a>
+    <a class="logo" href="#home"><span class="mark">${ICONS.cards.replace("<svg", '<svg width="18" height="18" style="color:#fff"')}</span><span>Lapo <b>Cards</b></span></a>
     <nav class="nav" aria-label="Main">${NAV.map((n) => `<a href="#${n.id}" data-route="${n.id}" class="${n.id === s.route ? "on" : ""}">${ICONS[n.icon]}${n.label}${s.badges?.[n.id] ? `<span class="dot">${s.badges[n.id]}</span>` : ""}</a>`).join("")}</nav>
     <div class="foot">Solana devnet · test tokens only<br>Nothing here has real value.</div>
   </aside>`;
@@ -56,7 +58,7 @@ export function topbarHtml(s: ShellState): string {
     <span class="seg" role="group" aria-label="Currency">
       <button data-act="currency" data-arg="0" class="${s.currency === 0 ? "on" : ""}">SOL</button>
       <button data-act="currency" data-arg="1" class="${s.currency === 1 ? "on" : ""}">test USDT</button></span>
-    ${s.wallet ? `<span class="pill addr" title="${s.wallet}">${shortAddr(s.wallet)}</span>` : `<button class="btn go sm" data-act="connect">Connect wallet</button>`}
+    ${s.wallet ? `<a class="pill addr" href="#cashier" title="${s.wallet}">${s.walletKind === "game" ? '<span class="gw">Game wallet </span>' : ""}${shortAddr(s.wallet)}</a>` : `<button class="btn go sm" data-act="connect">Connect wallet</button>`}
   </header>`;
 }
 

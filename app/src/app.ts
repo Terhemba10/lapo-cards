@@ -1,0 +1,616 @@
+import "./polyfill";
+import "./theme.css";
+import { installArt, TOKEN_INFO } from "./art";
+import { cardHtml, RARITY_NAMES, RARITY_BONUS_BP } from "./card";
+import { explorerAccount, explorerTx, PROGRAM_ID } from "./chain";
+import * as game from "./game";
+import type { Card, Listing, Snapshot, TableState } from "./game";
+import {
+  bp, fmtExact, fmtPrice, JACKPOT_STREAK, PACK_PRICE, priceMove, score, SETTLE_WINDOW, splitPot, splitSale, STAKES, TIERS,
+} from "./rules";
+import { ICONS, shellHtml, wireMenu } from "./shell";
+import {
+  browserWallets, connectedWallet, connectWallet, disconnectWallet, onWalletsChanged, reconnect, seat, topUp,
+} from "./wallet";
+
+const ROUTES = ["home", "play", "cards", "packs", "market", "cashier", "jackpot", "how"];
+const RARITY_COLORS = ["var(--r0)", "var(--r1)", "var(--r2)", "var(--r3)"];
+const MAX_CARDS = 16;
+
+interface Result { kind: "win" | "lose" | "draw" | "refund"; mine: Card; theirs: Card; text: string; mineScore: string; theirScore: string; signature?: string }
+interface Draw { card: Card; request: string; callback: string | null }
+
+const S = {
+  snap: null as Snapshot | null,
+  listings: [] as Listing[],
+  currency: 0 as 0 | 1,
+  busy: false,
+  status: { html: "", bad: false },
+  history: [] as string[],
+  sel: 0,
+  tier: 0,
+  up: true,
+  filter: -1,
+  buy: 500,
+  sellCard: 0,
+  sellPrice: "100",
+  modal: false,
+  withdrawTo: "",
+  packStage: "idle" as "idle" | "opening" | "reveal",
+  draw: null as Draw | null,
+  pulls: [] as Draw[],
+  result: null as Result | null,
+  series: null as null | { key: string; a: [number, number][]; b: [number, number][] },
+};
+let lastBattle: { t: TableState; prices: (bigint | null)[]; mine: boolean } | null = null;
+const autoSettled = new Set<string>();
+
+const $ = (id: string) => document.getElementById(id)!;
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const drew = (c: Card) => `${c.rarity === 2 ? "an" : "a"} ${RARITY_NAMES[c.rarity]} ${TOKEN_INFO[c.token].name}`;
+const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`;
+const unit = () => (S.currency === 0 ? "SOL" : "USDT");
+const chipsOf = (s: Snapshot) => (s.player ? s.player.chips[S.currency] : 0);
+const fmt = (n: number) => n.toLocaleString("en-US");
+const route = () => { const r = location.hash.slice(1); return ROUTES.includes(r) ? r : "home"; };
+const link = (sig: string, rollup: boolean, label = "explorer") =>
+  `<a href="${explorerTx(sig, rollup)}" target="_blank" rel="noopener">${label}</a>`;
+
+function status(html: string, bad = false) { S.status = { html, bad }; render(); }
+function btn(act: string, label: string, o: { arg?: string | number; cls?: string; off?: boolean; title?: string } = {}) {
+  return `<button class="btn ${o.cls ?? ""}" data-act="${act}" data-arg="${o.arg ?? ""}" ${S.busy || o.off ? "disabled" : ""}${o.title ? ` title="${esc(o.title)}"` : ""}>${label}</button>`;
+}
+const priceOf = (token: number) => (S.snap ? fmtPrice(S.snap.prices[token]) : undefined);
+const cardWith = (c: Card, extra: Partial<Parameters<typeof cardHtml>[0]> = {}) => cardHtml({ ...c, price: priceOf(c.token) ? `$${priceOf(c.token)}` : undefined, ...extra });
+
+/** One action at a time, so a double click cannot send twice. */
+async function act(label: string, fn: () => Promise<string | void>, o: { rollup?: boolean; done?: () => string } = {}) {
+  if (S.busy) return;
+  S.busy = true;
+  S.status = { html: `${label}…`, bad: false };
+  render();
+  try {
+    const sig = await fn();
+    const message = o.done?.() ?? (sig ? `${label}: done · ${link(sig, o.rollup ?? true)}` : "");
+    S.status = { html: message, bad: false };
+    if (message) S.history.unshift(message);
+  } catch (e) {
+    const text = e instanceof Error ? e.message : String(e);
+    const declined = /reject|declin|cancel|denied/i.test(text);
+    S.status = { html: declined ? `${label}: you declined it in your wallet. Nothing was sent.` : `${label} failed: ${esc(text)}`, bad: true };
+  } finally {
+    S.busy = false;
+    await refresh();
+  }
+}
+
+// ---------- pages ----------
+
+function fanHtml() {
+  const f = (token: number, rarity: number) => cardHtml({ token, rarity, price: priceOf(token) ? `$${priceOf(token)}` : undefined });
+  return `<div class="fan">${f(4, 2)}${f(1, 3)}${f(2, 1)}</div>`;
+}
+
+function homePage(s: Snapshot | null) {
+  const wallet = connectedWallet();
+  const ready = s && s.where !== "none";
+  const cta = ready
+    ? `${btn("go", "Play now", { arg: "play", cls: "go big" })}${btn("go", "Open a pack", { arg: "packs", cls: "big" })}`
+    : wallet
+      ? `${btn("enter-game", "Enter the game", { cls: "go big" })}<a class="btn big" href="practice.html">Try practice mode</a>`
+      : `${btn("connect", "Connect wallet", { cls: "go big" })}<a class="btn big" href="practice.html">Try practice mode</a>`;
+  const prices = TOKEN_INFO.map((t, i) =>
+    `<div class="tick"><svg viewBox="0 0 120 120" aria-hidden="true"><use href="#a${i}"/></svg><div><b>${t.ticker}</b><span>$${s ? fmtPrice(s.prices[i]) : "…"}</span></div></div>`).join("");
+  return `
+  <section class="hero">
+    <div class="hero-text">
+      <span class="chip on">Solana devnet · live prices</span>
+      <h1>Stake a card. Call the market. <em>Win theirs.</em></h1>
+      <p>Collect token cards from provably random packs, sit at a table, and call the price up or down for 60 seconds. The better real move wins the pot and both cards.</p>
+      <div class="row">${cta}</div>
+      <p class="fine">Practice mode is simulated. Devnet play uses test tokens with no value.</p>
+    </div>
+    ${fanHtml()}
+  </section>
+  <div class="ticker" aria-label="Live prices">${prices}</div>
+  <div class="tiles">
+    <div class="tile"><div class="ico">${ICONS.packs}</div><h3>Provably random packs</h3><p>Every draw uses MagicBlock VRF. True odds: 60 / 25 / 12 / 3 %.</p></div>
+    <div class="tile"><div class="ico">${ICONS.play}</div><h3>Fast battles</h3><p>Tables run on an Ephemeral Rollup: no popups, no gas, live oracle prices.</p></div>
+    <div class="tile"><div class="ico">${ICONS.market}</div><h3>Card market</h3><p>List a card for chips, or buy one. Same 5% fee, shown before you list.</p></div>
+    <div class="tile gold"><div class="ico">${ICONS.jackpot}</div><h3>Jackpot</h3><p><b class="num big-gold">${s ? fmt(s.jackpot[S.currency]) : "…"}</b> ${unit()} chips. Win ${JACKPOT_STREAK} in a row to take it.</p></div>
+  </div>`;
+}
+
+/** The steps before anyone can battle, with one button for the next step. */
+function setupPanel(s: Snapshot) {
+  const wallet = connectedWallet();
+  const funded = s.sol >= 0.02 * 1e9;
+  const joined = s.where !== "none";
+  const chips = s.player ? s.player.chips[S.currency] : 0;
+  const onFloor = s.where === "rollup";
+  const step = (done: boolean, title: string, text: string) =>
+    `<li class="${done ? "done" : ""}"><span class="tick-dot">${done ? "✓" : ""}</span><div><b>${title}</b><br><small>${text}</small></div></li>`;
+  let next = "";
+  if (!joined) {
+    next = !funded && !wallet ? btn("connect", "Connect wallet", { cls: "go big" })
+      : btn("enter-game", "Enter the game", { cls: "go big" });
+  } else if (chips < PACK_PRICE && !onFloor) next = btn("buy", `Buy ${S.buy} ${unit()} chips`, { cls: "go big" });
+  else if (!onFloor) next = btn("enter", "Enter the floor", { cls: "go big" });
+  return `<section class="panel setup"><h2>Get ready to play</h2>
+    <ol class="steps">
+      ${step(!!wallet || funded, "Connect a wallet", "Phantom or any Solana wallet. It only sends devnet SOL to your game wallet.")}
+      ${step(funded, "Fund your game wallet", `A small devnet wallet kept in this browser so battles need no popups. It holds ${(s.sol / 1e9).toFixed(3)} devnet SOL now.`)}
+      ${step(joined, "Join the game", "Creates your player on devnet: one free SOL card.")}
+      ${step(joined && chips > 0, "Buy chips", "Chips are what you stake. 500 chips cost 0.05 SOL or 5 test USDT.")}
+      ${step(onFloor, "Enter the floor", "Moves your player onto MagicBlock's rollup for fast, free battles.")}
+    </ol>
+    <div class="row">${next}${!funded ? `<small>Need devnet SOL? <a href="https://faucet.solana.com" target="_blank" rel="noopener">faucet.solana.com</a> or copy your game address from the Cashier.</small>` : ""}</div></section>`;
+}
+
+function cardsOf(s: Snapshot): { card: Card; tag?: string; index: number }[] {
+  const mine = s.player?.cards ?? [];
+  return mine.map((card, index) => ({ card, index }));
+}
+
+function pickRow(s: Snapshot) {
+  const p = s.player!;
+  if (!p.cards.length) return `<div class="empty-slot" style="--w:130px">${btn("go", "Open a pack", { arg: "packs", cls: "go sm" })}</div>`;
+  return `<div class="cards">${p.cards.map((c, i) => `<button class="card-btn" data-act="pick" data-arg="${i}" aria-label="${TOKEN_INFO[c.token].ticker} ${RARITY_NAMES[c.rarity]}">${cardWith(c, { width: 120, selected: i === S.sel })}</button>`).join("")}</div>`;
+}
+
+function liveScores(t: TableState, prices: (bigint | null)[]) {
+  const row = (card: Card, start: bigint, up: boolean) => {
+    const now = prices[card.token];
+    if (now === null) return null;
+    return { move: priceMove(start, now, up), bonus: BigInt(RARITY_BONUS_UNITS[card.rarity]), total: score(start, now, up, card.rarity), now };
+  };
+  return { a: row(t.cardA, t.startA, t.upA), b: row(t.cardB, t.startB, t.upB) };
+}
+const RARITY_BONUS_UNITS = [0, 10_000, 30_000, 60_000];
+
+function fighter(side: "l" | "r", who: string, card: Card, up: boolean, start: bigint, r: ReturnType<typeof liveScores>["a"], now: bigint | null) {
+  return `<div class="fighter ${side}">${cardWith(card)}
+    <div class="who">${who} <span class="call ${up ? "up" : "down"}">${up ? "▲ UP" : "▼ DOWN"}</span></div>
+    <div class="score ${r && r.total >= 0n ? "up" : "down"}">${r ? bp(r.total) : "…"}</div>
+    <small class="working">${r ? `price move ${bp(r.move)} + card bonus ${bp(r.bonus)}` : "waiting for price"}</small>
+    <small class="px">start $${fmtExact(start)}<br>now $${fmtExact(now)}</small></div>`;
+}
+
+function chartSvg(series: NonNullable<typeof S.series>, endsAt: number) {
+  const t0 = endsAt - 60;
+  const all = [...series.a, ...series.b].map((p) => p[1]);
+  if (!all.length) return "";
+  const min = Math.min(...all, 0) - 0.5, max = Math.max(...all, 0) + 0.5;
+  const X = (t: number) => Math.max(0, Math.min(1, (t - t0) / 60)) * 600;
+  const Y = (v: number) => 140 - ((v - min) / (max - min)) * 130;
+  const path = (p: [number, number][]) => p.map(([t, v], i) => `${i ? "L" : "M"}${X(t).toFixed(1)} ${Y(v).toFixed(1)}`).join(" ");
+  const dot = (p: [number, number][], c: string) => { const l = p[p.length - 1]; return l ? `<circle cx="${X(l[0]).toFixed(1)}" cy="${Y(l[1]).toFixed(1)}" r="5" fill="${c}"/>` : ""; };
+  return `<svg viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="Score of both cards since the start">
+    <line x1="0" x2="600" y1="${Y(0)}" y2="${Y(0)}" stroke="#3a4580" stroke-dasharray="5 6"/>
+    <path d="${path(series.a)}" fill="none" stroke="#ff3d8b" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <path d="${path(series.b)}" fill="none" stroke="#4dd2ff" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${dot(series.a, "#ff3d8b")}${dot(series.b, "#4dd2ff")}</svg>`;
+}
+
+function battleHtml(s: Snapshot, t: TableState) {
+  const now = Date.now() / 1000;
+  const left = Math.max(0, Math.ceil(t.endsAt - now));
+  const late = now > t.endsAt + SETTLE_WINDOW;
+  const mine = t.creator.equals(game.me.publicKey);
+  const sc = liveScores(t, s.prices);
+  const circ = 2 * Math.PI * 56;
+  const me = mine ? { card: t.cardA, up: t.upA, start: t.startA, r: sc.a } : { card: t.cardB, up: t.upB, start: t.startB, r: sc.b };
+  const them = mine ? { card: t.cardB, up: t.upB, start: t.startB, r: sc.b } : { card: t.cardA, up: t.upA, start: t.startA, r: sc.a };
+  const other = mine ? t.challenger : t.creator;
+  const sp = splitPot(t.stake);
+  const u = t.currency === 0 ? "SOL" : "USDT";
+  const series = S.series && S.series.key === t.address + t.endsAt ? S.series : null;
+  const [mineSeries, theirSeries] = series ? (mine ? [series.a, series.b] : [series.b, series.a]) : [[], []] as [number, number][][];
+  const view = series ? chartSvg({ ...series, a: mineSeries, b: theirSeries }, t.endsAt) : "";
+  return `<section class="arena">
+    <div class="bar"><span class="live">${late ? "Expired" : left > 0 ? "Live battle" : "Settling"}</span>
+      <span class="mute">${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} table · ${fmt(t.stake)} ${u} chips each · prices from the MagicBlock oracle</span></div>
+    <div class="faceoff">
+      ${fighter("l", "You", me.card, me.up, me.start, me.r, me.r?.now ?? null)}
+      <div class="centre">
+        <div class="ring"><svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="56" fill="none" stroke="#252d57" stroke-width="10"/>
+          <circle cx="66" cy="66" r="56" fill="none" stroke="#ff3d8b" stroke-width="10" stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - Math.min(1, left / 60))).toFixed(1)}"/></svg>
+          <div class="t">${late ? "—" : `0:${String(left).padStart(2, "0")}`}</div></div>
+        <div class="vs">VS</div>
+        <div class="row" style="justify-content:center;margin-top:10px">${btn("settle", late ? "Refund both" : "Settle", { arg: t.address, off: left > 0, cls: "go sm" })}</div>
+      </div>
+      ${fighter("r", short(other.toBase58()), them.card, them.up, them.start, them.r, them.r?.now ?? null)}
+    </div>
+    <div class="chart">${view || "<small>Chart starts with the first live reading.</small>"}<div class="legend"><span><i style="background:#ff3d8b"></i>You (${TOKEN_INFO[me.card.token].ticker} ${me.up ? "▲" : "▼"})</span><span><i style="background:#4dd2ff"></i>Opponent (${TOKEN_INFO[them.card.token].ticker} ${them.up ? "▲" : "▼"})</span><span>Score in bp, card bonus included</span></div></div>
+    <div class="pot"><span>Pot <b>${fmt(sp.pot)}</b></span><span>Fee 5% <b>${sp.jackpot + sp.house}</b></span><span>Winner gets <b style="color:var(--gold)">${fmt(sp.payout)}</b> and both cards</span><span>Unsettled ${SETTLE_WINDOW}s after the timer: both refunded</span></div>
+  </section>`;
+}
+
+function resultHtml(r: Result) {
+  const confetti = r.kind === "win" ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${["#ffc83d", "#ff3d8b", "#4dd2ff", "#2ee59d"][i % 4]};animation-delay:${(i % 9) * 0.22}s"></i>`).join("")}</div>` : "";
+  const title = r.kind === "win" ? "YOU WIN" : r.kind === "lose" ? "YOU LOST" : r.kind === "refund" ? "REFUNDED" : "DRAW";
+  return `<div class="result ${r.kind === "lose" ? "lose" : ""}" role="dialog" aria-label="${title}">${confetti}<div>
+    <h2>${title}</h2><p class="mute" style="font-size:18px;margin:0">${r.text}</p>
+    ${r.kind === "refund" ? "" : `<p class="mute" style="margin:6px 0 0">Reading just after settlement: you ${r.mineScore} · them ${r.theirScore}</p>`}
+    <div class="cards">${cardHtml({ ...r.mine, width: 120 })}${cardHtml({ ...r.theirs, width: 120 })}</div>
+    <div class="row" style="justify-content:center">${btn("close-result", "Continue", { cls: "gold big" })}${r.signature ? `<a class="btn big" href="${explorerTx(r.signature, true)}" target="_blank" rel="noopener">View on explorer</a>` : ""}</div></div></div>`;
+}
+
+function playPage(s: Snapshot) {
+  if (s.where !== "rollup" || !s.player) return setupPanel(s);
+  const p = s.player;
+  const chips = p.chips[S.currency];
+  const waiting = s.myTable?.status === "waiting";
+  const seated = s.myTable?.status !== "empty";
+  const card = p.cards[S.sel];
+  const live = s.battles.length ? s.battles.map((t) => battleHtml(s, t)).join("") : "";
+  const stake = STAKES[S.tier];
+  const sp = splitPot(stake);
+  const waitingBox = waiting && s.myTable
+    ? `<div class="panel" style="margin-bottom:14px"><div class="row"><div class="mini-card">${cardWith(s.myTable.cardA, { width: 90 })}</div><div class="grow"><h3>Your table is open</h3>
+      <p class="mute" style="margin:2px 0 10px">${esc(TIERS[STAKES.indexOf(s.myTable.stake)])} · ${fmt(s.myTable.stake)} chips · you call ${s.myTable.upA ? "▲ up" : "▼ down"}. Waiting for a challenger.</p>${btn("close", "Cancel my table")}</div></div></div>` : "";
+  const open = s.openTables.map((t) => {
+    const need = p.chips[t.currency] < t.stake;
+    const label = !card ? "Pick a card first" : need ? `Need ${fmt(t.stake)} ${t.currency === 0 ? "SOL" : "USDT"} chips` : `Challenge ${TOKEN_INFO[card.token].ticker} ${S.up ? "▲" : "▼"}`;
+    return `<div class="line"><div class="mini-card">${cardWith(t.cardA, { width: 72 })}</div>
+      <div class="grow"><b>${TIERS[STAKES.indexOf(t.stake)] ?? ""} · ${fmt(t.stake)} ${t.currency === 0 ? "SOL" : "USDT"} chips</b><br><small>${esc(short(t.creator.toBase58()))} calls ${t.upA ? "▲ up" : "▼ down"}</small></div>
+      ${btn("challenge", label, { arg: t.address, cls: "go sm", off: !card || need })}</div>`;
+  }).join("") || `<p class="mute">No open tables right now. Open one, or use a second browser.</p>`;
+  const builder = `<div class="panel"><h2>Take a seat</h2>
+    <small>1. Pick your card</small>${pickRow(s)}
+    <div class="grid cols2" style="margin-top:12px"><div><small>2. Table</small><div class="row" style="margin-top:6px">${TIERS.map((n, i) => `<button class="chip ${i === S.tier ? "on" : ""}" data-act="tier" data-arg="${i}">${n} · ${fmt(STAKES[i])}</button>`).join("")}</div></div>
+    <div><small>3. Your call</small><div class="row" style="margin-top:6px"><button class="chip ${S.up ? "on" : ""}" data-act="dir" data-arg="up">▲ Price goes up</button><button class="chip ${S.up ? "" : "on"}" data-act="dir" data-arg="down">▼ Price goes down</button></div></div></div>
+    <div class="row" style="margin-top:14px">${waiting ? btn("close", "Cancel my open table") : btn("open", "Open a table", { cls: "go", off: seated || !card || chips < stake })}
+      <small>${fmt(stake)} ${unit()} chips each · winner gets <b>${fmt(sp.payout)}</b> and both cards · 5% fee, 80% of it to the jackpot${!waiting && card && chips < stake ? ` · <span class="down">you have ${fmt(chips)}</span>` : ""}</small></div></div>`;
+  return `${live}${waitingBox}<div class="grid cols2 wide">${builder}<div class="panel"><h2>Open tables</h2><div class="list">${open}</div></div></div>`;
+}
+
+function myCardTiles(s: Snapshot) {
+  const p = s.player!;
+  const tiles = p.cards.map((c, i) => ({ c, i, tag: "" as string | undefined }));
+  const ghosts: { c: Card; tag: string }[] = [];
+  if (s.myTable?.status === "waiting") ghosts.push({ c: s.myTable.cardA, tag: "At table" });
+  for (const t of s.battles) ghosts.push({ c: t.creator.equals(game.me.publicKey) ? t.cardA : t.cardB, tag: "In battle" });
+  for (const l of S.listings) if (l.seller.equals(game.me.publicKey)) ghosts.push({ c: l.card, tag: "Listed" });
+  return { tiles, ghosts };
+}
+
+function cardsPage(s: Snapshot) {
+  if (!s.player) return setupPanel(s);
+  const { tiles, ghosts } = myCardTiles(s);
+  const shown = tiles.filter((t) => S.filter < 0 || t.c.rarity === S.filter);
+  const bonus = s.player.cards.reduce((n, c) => n + RARITY_BONUS_BP[c.rarity], 0);
+  const sel = s.player.cards[S.sel] ?? s.player.cards[0];
+  const detail = sel ? `<aside class="panel detail">${cardWith(sel, { width: 210 })}
+      <h3>${TOKEN_INFO[sel.token].name} · ${TOKEN_INFO[sel.token].title}</h3>
+      <div class="kv"><span>Rarity</span><span style="color:${RARITY_COLORS[sel.rarity]}">${RARITY_NAMES[sel.rarity]}</span><span>Bonus</span><span>+${RARITY_BONUS_BP[sel.rarity]} bp on your price move</span><span>Live price</span><span>$${fmtPrice(s.prices[sel.token])}</span></div>
+      <div class="row" style="justify-content:center">${btn("go", "Stake at a table", { arg: "play", cls: "go", off: s.where !== "rollup" })}${btn("sell", "Sell on market", { off: s.where !== "rollup" })}</div>
+      ${s.where !== "rollup" ? `<small>Enter the floor (Cashier) to stake or sell.</small>` : ""}</aside>` : `<aside class="panel detail"><h3>No cards yet</h3><p class="mute">Open a pack to get your first collectible.</p>${btn("go", "Open a pack", { arg: "packs", cls: "go" })}</aside>`;
+  return `<div class="head"><div><h1>My Cards</h1><small>${s.player.cards.length + ghosts.length} of ${MAX_CARDS} slots used · total bonus <b>+${bonus} bp</b></small></div>
+    <div class="row">${[-1, 0, 1, 2, 3].map((r) => `<button class="chip ${S.filter === r ? "on" : ""}" data-act="filter" data-arg="${r}">${r < 0 ? "All" : RARITY_NAMES[r]}</button>`).join("")}</div></div>
+    <div class="split"><div class="cards">${shown.map((t) => `<button class="card-btn" data-act="pick" data-arg="${t.i}" aria-label="${TOKEN_INFO[t.c.token].ticker} ${RARITY_NAMES[t.c.rarity]}">${cardWith(t.c, { selected: t.i === S.sel })}</button>`).join("")}
+      ${S.filter < 0 ? ghosts.map((g) => cardWith(g.c, { tag: g.tag, ghost: true })).join("") : ""}
+      ${S.filter < 0 ? `<button class="empty-slot card-btn" data-act="go" data-arg="packs"><div><div style="font-size:30px">+</div>Open a pack<br><small>${PACK_PRICE} chips</small></div></button>` : ""}</div>${detail}</div>`;
+}
+
+function packsPage(s: Snapshot) {
+  if (!s.player) return setupPanel(s);
+  const chips = s.player.chips[S.currency];
+  const can = s.where === "rollup" && chips >= PACK_PRICE && !s.player.packPending;
+  const odds = [["Common", 60, 0], ["Rare", 25, 1], ["Epic", 12, 2], ["Legendary", 3, 3]] as const;
+  const stage = S.packStage;
+  const stageHtml = stage === "opening" || s.player.packPending
+    ? `<div class="pack shake"><span>Lapo<br>Pack</span></div><p class="mute" style="text-align:center">Asking the VRF oracle for a random draw…</p>`
+    : stage === "reveal" && S.draw
+      ? `<div class="reveal" style="display:flex;justify-content:center">${cardWith(S.draw.card, { width: 230 })}</div>
+        <h3 style="text-align:center;margin-top:12px">You drew ${drew(S.draw.card)}!</h3>
+        <p class="mute" style="text-align:center;margin:4px 0">Verify this draw: ${link(S.draw.request, true, "request")}${S.draw.callback ? ` · ${link(S.draw.callback, true, "VRF callback")}` : ""}</p>`
+      : `<div class="pack"><span>Lapo<br>Pack</span></div>`;
+  return `<div class="head"><div><h1>Packs</h1><small>Each draw is random from MagicBlock VRF, with the odds below</small></div></div>
+  <div class="grid cols2 wide"><div class="panel" style="text-align:center">${stageHtml}
+    <div class="row" style="justify-content:center;margin-top:14px">${btn("pack", `Open pack · ${PACK_PRICE} ${unit()} chips`, { cls: "go big", off: !can })}</div>
+    <small>${s.where !== "rollup" ? "Enter the floor first (Cashier)." : chips < PACK_PRICE ? `You have ${fmt(chips)} ${unit()} chips: buy more in the Cashier.` : "Pack money goes to the jackpot."}</small></div>
+    <div class="panel"><h2>True odds</h2><div class="list">${odds.map(([n, pct, r]) => `<div class="line"><b style="color:${RARITY_COLORS[r]};width:90px">${n}</b><div class="grow"><div class="meter"><i style="width:${pct * 1.6}%;background:${RARITY_COLORS[r]}"></i></div></div><b class="num">${pct}%</b><small>+${RARITY_BONUS_BP[r]} bp</small></div>`).join("")}</div>
+    <p class="mute" style="margin-bottom:0">Each of the 8 tokens is equally likely. The program draws these odds exactly; there are no hidden near-misses.</p>
+    ${S.pulls.length ? `<h3 style="margin-top:14px">Your pulls this session</h3><div class="cards">${S.pulls.slice(0, 6).map((d) => cardWith(d.card, { width: 74 })).join("")}</div>` : ""}</div></div>`;
+}
+
+function marketPage(s: Snapshot) {
+  const playing = s.where === "rollup" && !!s.player;
+  const p = s.player;
+  const me = game.me.publicKey;
+  const price = Number(S.sellPrice);
+  const valid = Number.isInteger(price) && price >= game.MIN_PRICE && price <= game.MAX_PRICE;
+  const fee = valid ? splitSale(price) : null;
+  const mine = S.listings.filter((l) => l.seller.equals(me));
+  const others = S.listings.filter((l) => !l.seller.equals(me));
+  const sell = playing && p ? `<div class="panel"><h2>Sell a card</h2>
+    ${p.cards.length ? `<div class="cards">${p.cards.map((c, i) => `<button class="card-btn" data-act="sellpick" data-arg="${i}">${cardWith(c, { width: 96, selected: i === Math.min(S.sellCard, p.cards.length - 1) })}</button>`).join("")}</div>` : "<p class=\"mute\">You have no cards to sell.</p>"}
+    <div class="row" style="margin-top:12px"><label>Price <input data-in="sellPrice" value="${esc(S.sellPrice)}" inputmode="numeric" class="field" aria-label="Price in chips"></label><b>${unit()} chips</b>${btn("list", "List card", { cls: "go", off: !valid || !p.cards.length })}</div>
+    <p style="margin:10px 0 0" aria-live="polite">${fee ? `Fee 5%: ${fee.fee} chips (${fee.jackpot} to the jackpot, ${fee.house} to the house). <b>You receive ${fmt(fee.seller)} ${unit()} chips.</b>` : `Enter a whole price from ${game.MIN_PRICE} to ${fmt(game.MAX_PRICE)} chips.`}</p>
+    <small>A listed card leaves your collection until it sells or you cancel, so it cannot be staked. To change a price, cancel and list again. A buyer always pays exactly the price they saw, or nothing.</small></div>` : `<div class="panel"><h2>Sell a card</h2><p class="mute">Enter the floor to buy and sell. ${btn("go", "Go to Play", { arg: "play", cls: "sm" })}</p></div>`;
+  const listing = (l: Listing, mineRow: boolean) => {
+    const u = l.currency === 0 ? "SOL" : "USDT";
+    let action: string;
+    if (mineRow) action = btn("cancel", "Cancel listing", { arg: l.slot });
+    else {
+      const why = !playing ? "Enter the floor to buy" : p!.chips[l.currency] < l.price ? `Need ${fmt(l.price)} ${u} chips` : p!.cards.length + p!.escrowed >= MAX_CARDS ? "No free card slot" : "";
+      action = btn("buy-card", why || `Buy for ${fmt(l.price)} ${u}`, { arg: [l.address, l.price, l.currency, l.card.token, l.card.rarity].join("|"), cls: "go sm", off: !!why });
+    }
+    return `<div class="listing">${cardWith(l.card, { width: 150 })}<div class="listing-foot"><b>${fmt(l.price)} ${u} chips</b><small>${esc(short(l.seller.toBase58()))}</small>${action}</div></div>`;
+  };
+  return `<div class="head"><div><h1>Market</h1><small>Cards for chips on the rollup. SOL chips and test USDT chips never mix.</small></div></div>
+    ${sell}
+    <h2 style="margin:18px 0 10px">Your listings</h2><div class="cards">${mine.map((l) => listing(l, true)).join("") || "<p class=\"mute\">None.</p>"}</div>
+    <h2 style="margin:18px 0 10px">For sale</h2><div class="cards">${others.map((l) => listing(l, false)).join("") || "<p class=\"mute\">Nothing for sale right now.</p>"}</div>`;
+}
+
+function cashierPage(s: Snapshot) {
+  const wallet = connectedWallet();
+  const u = unit();
+  const chips = chipsOf(s);
+  const costPer = S.currency === 0 ? 0.05 : 5;
+  const funds = S.currency === 0 ? s.sol >= S.buy * game.LAMPORTS_PER_CHIP + 5000 : s.usdt >= (S.buy / 100);
+  const onBase = s.where === "base";
+  return `<div class="head"><div><h1>Cashier</h1><small>Move money between your wallets and chips</small></div></div>
+  <div class="grid cols2 wide">
+  <div class="panel"><h2>Wallets</h2>
+    <div class="kv"><span>Connected wallet</span><span>${wallet ? `${esc(wallet.name)} · <code>${short(wallet.address)}</code>` : "not connected"}</span>
+      <span>Game wallet</span><span><a href="${explorerAccount(game.me.publicKey)}" target="_blank" rel="noopener"><code>${short(game.me.publicKey.toBase58())}</code></a></span>
+      <span>Game wallet balance</span><span class="num">${(s.sol / 1e9).toFixed(4)} SOL · ${s.usdt.toFixed(2)} test USDT</span></div>
+    <p class="mute" style="margin:6px 0 10px">Your <b>game wallet</b> is a small devnet-only wallet kept in this browser, so battles never pop up a signature request. Your own wallet only sends it devnet SOL, and takes it back when you withdraw. Never send the game wallet real funds.</p>
+    <div class="row">${wallet ? [0.1, 0.2, 0.5].map((v) => btn("fund", `Send ${v} SOL`, { arg: v })).join("") + btn("withdraw", "Withdraw SOL back", { off: s.sol <= 5000 }) + btn("disconnect", "Disconnect", { cls: "sm" })
+      : btn("connect", "Connect wallet", { cls: "go" }) + `<button class="btn" data-act="copy">Copy game address</button><a class="btn" href="https://faucet.solana.com" target="_blank" rel="noopener">Devnet faucet</a>`}</div>
+    ${wallet ? "" : `<div class="row" style="margin-top:10px"><input data-in="withdrawTo" class="field wide-field" placeholder="Withdraw SOL to this devnet address" value="${esc(S.withdrawTo)}" aria-label="Withdraw address">${btn("withdraw-to", "Withdraw SOL", { off: s.sol <= 5000 || !S.withdrawTo.trim() })}</div>`}
+    <small>In Phantom, turn on Settings → Developer Settings → Testnet Mode so it uses devnet.</small></div>
+  <div class="panel"><h2>Chips</h2>
+    <div class="kv"><span>Your ${u} chips</span><span class="num">${fmt(chips)}</span><span>Rate</span><span>500 chips = ${costPer} ${S.currency === 0 ? "SOL" : "test USDT"}</span><span>Where your chips are</span><span>${s.where === "rollup" ? "On the floor (rollup)" : s.where === "base" ? "In the cashier (devnet)" : s.where === "none" ? "Not joined" : "Half way"}</span></div>
+    ${!s.player ? `<div class="row">${btn("enter-game", "Enter the game", { cls: "go" })}</div>` : `
+    <div class="row">${[500, 1000, 2500].map((n) => `<button class="chip ${S.buy === n ? "on" : ""}" data-act="buyamt" data-arg="${n}">${fmt(n)}</button>`).join("")}
+      ${btn("buy", `Buy ${fmt(S.buy)} chips`, { cls: "go", off: !onBase || !funds })}${S.currency === 1 ? btn("faucet", "Get 100 test USDT") : ""}</div>
+    <div class="row" style="margin-top:10px">${btn("cashout", `Cash out ${fmt(chips)} chips`, { off: !onBase || chips === 0 })}
+      ${s.where === "rollup" ? btn("leave", "Leave the floor", { off: s.battles.length > 0 || s.myTable?.status !== "empty" || s.player.packPending || s.player.escrowed > 0 }) : onBase ? btn("enter", "Enter the floor", { cls: "go" }) : ""}</div>
+    <small>${s.where === "rollup" ? (s.player.escrowed > 0 ? "A card is at a table, in a battle or listed: finish or cancel it first, then leave the floor to cash out." : "To buy or cash out chips you leave the floor first (this can take about a minute).") : "Buy and cash out happen on Solana devnet. Enter the floor to play."}</small>`}</div></div>
+  <div class="panel" style="margin-top:16px"><h2>Recent activity</h2>${S.history.length ? `<ul class="hist">${S.history.slice(0, 10).map((h) => `<li>${h}</li>`).join("")}</ul>` : "<p class=\"mute\">Nothing yet.</p>"}
+    <small>Program <a href="${explorerAccount(PROGRAM_ID)}" target="_blank" rel="noopener"><code>${PROGRAM_ID}</code></a></small></div>`;
+}
+
+function jackpotPage(s: Snapshot | null) {
+  const streak = s?.player?.streak ?? 0;
+  const dots = Array.from({ length: JACKPOT_STREAK }, (_, i) => `<i class="${i < streak ? "on" : ""}"></i>`).join("");
+  return `<div class="head"><div><h1>Jackpot</h1><small>Win ${JACKPOT_STREAK} battles in a row and the whole pot is yours</small></div></div>
+  <section class="jackpot-hero"><div><small>${unit()} jackpot</small><div class="jp num">${s ? fmt(s.jackpot[S.currency]) : "…"} <span>chips</span></div>
+    <small>${S.currency === 0 ? "test USDT" : "SOL"} jackpot: ${s ? fmt(s.jackpot[S.currency === 0 ? 1 : 0]) : "…"} chips · paid in the same currency it was won in</small></div>
+    <div><small>Your streak</small><div class="streak">${dots}</div><b>${streak} of ${JACKPOT_STREAK}</b>${s?.player ? `<br><small>${s.player.wins} won · ${s.player.losses} lost</small>` : ""}</div></section>
+  <div class="tiles" style="margin-top:14px">
+    <div class="tile gold"><div class="ico">${ICONS.jackpot}</div><h3>How it fills</h3><p>80% of the 5% fee on every battle and market sale, plus all pack money, goes into the jackpot.</p></div>
+    <div class="tile"><div class="ico">${ICONS.play}</div><h3>How to win it</h3><p>Win ${JACKPOT_STREAK} battles straight. A loss resets your streak. A draw or refund is not a win.</p></div>
+    <div class="tile"><div class="ico">${ICONS.cashier}</div><h3>What you get</h3><p>The full pot as chips, then the streak restarts. Chips can be cashed out like any others.</p></div>
+    <div class="tile"><div class="ico">${ICONS.help}</div><h3>Known limit</h3><p>One person using two wallets could pass wins between them. This is a hackathon game, on devnet only.</p></div></div>`;
+}
+
+function howPage() {
+  const step = (n: number, h: string, t: string) => `<div class="tile"><div class="ico num">${n}</div><h3>${h}</h3><p>${t}</p></div>`;
+  return `<div class="head"><div><h1>How to play</h1><small>Lapo Cards runs on Solana devnet with test tokens that have no value</small></div></div>
+  <div class="tiles">${step(1, "Connect and join", "Connect Phantom (or another Solana wallet) set to devnet, then press Enter the game. A small game wallet is made in your browser so battles need no popups.")}
+    ${step(2, "Buy chips", "500 chips cost 0.05 SOL or 5 test USDT. The two chip balances never mix. Enter the floor to move onto the rollup.")}
+    ${step(3, "Open a pack", `${PACK_PRICE} chips for one random card from MagicBlock VRF. Odds: 60 Common, 25 Rare, 12 Epic, 3 Legendary.`)}
+    ${step(4, "Battle", "Open a table or challenge one. Pick a card and call the price up or down. After 60 seconds the better move wins the pot minus 5%, and both cards.")}</div>
+  <div class="grid cols2 wide" style="margin-top:16px">
+    <div class="panel"><h2>How a battle is scored</h2><p class="mute">Score = the real price move in your chosen direction (in basis points, 1 bp = 0.01%) + your card's rarity bonus. Common +0, Rare +1, Epic +3, Legendary +6 bp. Prices come from the MagicBlock oracle; the final price is read when the battle is settled, a moment after the timer. If nobody settles within ${SETTLE_WINDOW} seconds, both players get a refund.</p>
+      <p class="mute" style="margin-bottom:0">Low-priced tokens such as BONK and PEPE move in coarse price steps (the oracle price has 8 decimals), so their scores jump in larger steps.</p></div>
+    <div class="panel"><h2>Fees and the market</h2><p class="mute">Every pot and every market sale pays a 5% fee. 80% of it feeds the jackpot, 20% goes to the house. You see the fee and what you receive before you list or stake.</p>
+      <p class="mute" style="margin-bottom:0">Practice mode is a simulation with made-up prices. Everything else here runs on devnet, and every action shows its transaction link.</p></div></div>
+  <div class="row" style="margin-top:16px"><a class="btn big" href="practice.html">Try practice mode (simulated)</a></div>`;
+}
+
+// ---------- rendering ----------
+
+function modalHtml() {
+  const wallets = browserWallets();
+  return `<div class="modal-back" data-act="close-modal"><div class="modal" role="dialog" aria-label="Connect wallet" data-act="noop">
+    <h2>Connect a wallet</h2><p class="mute">Used only to send devnet SOL to your game wallet and take it back. Your wallet never signs game moves.</p>
+    ${wallets.length ? wallets.map((w) => `<button class="btn wal" data-act="pick-wallet" data-arg="${esc(w.name)}">${w.icon ? `<img src="${esc(w.icon)}" alt="" width="24" height="24">` : ""}${esc(w.name)}</button>`).join("")
+      : `<p>No Solana wallet found in this browser. Install <a href="https://phantom.com" target="_blank" rel="noopener">Phantom</a> or Solflare, then reload this page.</p>`}
+    <div class="row" style="margin-top:12px"><button class="btn" data-act="close-modal">Close</button></div></div></div>`;
+}
+
+let lastHtml = "";
+let lastLayer = "";
+function render() {
+  installArt();
+  const s = S.snap, r = route();
+  const wallet = connectedWallet();
+  const joined = !!s?.player;
+  const page = (() => {
+    if (r === "home") return homePage(s);
+    if (r === "jackpot") return jackpotPage(s);
+    if (r === "how") return howPage();
+    if (!s) return `<p class="mute">Connecting to devnet…</p>`;
+    if (r === "play") return playPage(s);
+    if (r === "cards") return cardsPage(s);
+    if (r === "packs") return packsPage(s);
+    if (r === "market") return marketPage(s);
+    return cashierPage(s);
+  })();
+  const statusHtml = S.status.html ? `<p class="status ${S.status.bad ? "bad" : ""}" role="status" aria-live="polite">${S.status.html}</p>` : "";
+  const html = shellHtml({
+    route: r, wallet: wallet?.address ?? (joined ? game.me.publicKey.toBase58() : null), walletKind: wallet ? "wallet" : "game",
+    chips: joined ? chipsOf(s!) : null, currency: S.currency,
+    badges: s?.battles.length ? { play: "LIVE" } : undefined,
+  }, `${statusHtml}${page}`);
+  // Pop-ups live in their own layer, so a price tick behind them never restarts their animation.
+  const layer = (S.modal ? modalHtml() : "") + (S.result ? resultHtml(S.result) : "");
+  if (layer !== lastLayer) { lastLayer = layer; $("layer").innerHTML = layer; }
+  if (html === lastHtml) return;
+  lastHtml = html;
+  // Keep typing focus when the page is redrawn.
+  const a = document.activeElement as HTMLInputElement | null;
+  const keep = a?.dataset?.in ? { id: a.dataset.in, at: a.selectionStart } : null;
+  $("root").innerHTML = html;
+  if (keep) { const el = document.querySelector<HTMLInputElement>(`[data-in="${keep.id}"]`); el?.focus(); if (keep.at !== null) el?.setSelectionRange(keep.at, keep.at); }
+}
+
+let reading = false;
+let listingsAt = 0;
+async function refresh() {
+  if (reading) return;
+  reading = true;
+  try {
+    const before = S.snap;
+    const snap = await game.read();
+    if (route() === "market" || route() === "cards" || Date.now() - listingsAt > 10_000) {
+      S.listings = await game.listings().catch(() => S.listings);
+      listingsAt = Date.now();
+    }
+    S.snap = snap;
+    trackBattle(before, snap);
+    if (S.sel >= (snap.player?.cards.length ?? 0)) S.sel = 0;
+    render();
+    autoSettle(snap);
+  } catch (e) {
+    status(`Network is slow or unreachable, retrying… <small>${esc(e instanceof Error ? e.message : String(e))}</small>`, true);
+  } finally {
+    reading = false;
+  }
+}
+
+/** Records the score history while a battle runs, and shows the outcome when it ends. */
+function trackBattle(before: Snapshot | null, after: Snapshot) {
+  const now = Date.now() / 1000;
+  const t = after.battles[0];
+  if (t) {
+    const key = t.address + t.endsAt;
+    if (!S.series || S.series.key !== key) S.series = { key, a: [], b: [] };
+    const sc = liveScores(t, after.prices);
+    if (sc.a && sc.b && now <= t.endsAt + 1) {
+      S.series.a.push([now, Number(sc.a.total) / 1e4]);
+      S.series.b.push([now, Number(sc.b.total) / 1e4]);
+    }
+    lastBattle = { t, prices: after.prices, mine: t.creator.equals(game.me.publicKey) };
+    return;
+  }
+  const a = before?.player, b = after.player;
+  if (!lastBattle || !a || !b || !before!.battles.length) return;
+  const { t: ended, mine } = lastBattle;
+  // Fresh prices read just after settlement: a closer match to the price the program used than the last tick of the battle.
+  const sc = liveScores(ended, after.prices);
+  const [me, them] = mine ? [sc.a, sc.b] : [sc.b, sc.a];
+  const late = Date.now() / 1000 > ended.endsAt + SETTLE_WINDOW;
+  const kind = b.wins > a.wins ? "win" : b.losses > a.losses ? "lose" : late ? "refund" : "draw";
+  const fee = splitPot(ended.stake);
+  const jackpotHit = kind === "win" && a.streak + 1 >= JACKPOT_STREAK;
+  S.result = {
+    kind, mine: mine ? ended.cardA : ended.cardB, theirs: mine ? ended.cardB : ended.cardA,
+    text: kind === "win" ? `+${fmt(fee.payout)} chips${jackpotHit ? " and the JACKPOT" : ""} · you keep both cards`
+      : kind === "lose" ? `You lost ${fmt(ended.stake)} chips and your card` : kind === "refund" ? "Nobody settled within 15 seconds, so both stakes and cards were returned" : "Equal scores: stakes and cards returned",
+    mineScore: me ? bp(me.total) : "n/a", theirScore: them ? bp(them.total) : "n/a",
+  };
+  S.history.unshift(`Battle: ${kind === "win" ? "won" : kind === "lose" ? "lost" : kind === "refund" ? "refunded" : "draw"} (${S.result.text})`);
+  lastBattle = null;
+  S.series = null;
+}
+
+/** Settles as soon as the timer ends. Anyone may settle, and only one attempt succeeds. */
+function autoSettle(s: Snapshot) {
+  const now = Date.now() / 1000;
+  for (const t of s.battles) {
+    const key = `${t.address}:${t.endsAt}`;
+    if (S.busy || now < t.endsAt + 1 || now > t.endsAt + SETTLE_WINDOW || autoSettled.has(key)) continue;
+    autoSettled.add(key);
+    game.settle(t).then((sig) => { S.history.unshift(`Settled · ${link(sig, true)}`); if (S.result) S.result.signature = sig; }).catch(() => {}).finally(refresh);
+  }
+}
+
+// ---------- actions ----------
+
+const ACTIONS: Record<string, (arg: string) => void> = {
+  go: (a) => { location.hash = a; },
+  currency: (a) => { S.currency = Number(a) as 0 | 1; },
+  pick: (a) => { S.sel = Number(a); },
+  sellpick: (a) => { S.sellCard = Number(a); },
+  tier: (a) => { S.tier = Number(a); },
+  dir: (a) => { S.up = a === "up"; },
+  filter: (a) => { S.filter = Number(a); },
+  buyamt: (a) => { S.buy = Number(a); },
+  connect: () => { S.modal = true; },
+  noop: () => {},
+  "close-modal": () => { S.modal = false; },
+  "close-result": () => { S.result = null; },
+  "pick-wallet": (name) => { S.modal = false; act(`Connect ${name}`, async () => { await connectWallet(name); }, { done: () => "Wallet connected." }); },
+  disconnect: () => { act("Disconnect", async () => { await disconnectWallet(); }, { done: () => "Wallet disconnected." }); },
+  copy: () => navigator.clipboard.writeText(game.me.publicKey.toBase58()).then(() => status("Game wallet address copied."), () => status("Could not copy. Select the address instead.", true)),
+  fund: (v) => act(`Send ${v} SOL to your game wallet`, () => topUp(game.me.publicKey, Math.round(Number(v) * 1e9)), { rollup: false }),
+  withdraw: () => { const w = connectedWallet(); if (w) act("Withdraw SOL to your wallet", () => game.withdraw(w.address), { rollup: false }); },
+  "withdraw-to": () => act("Withdraw SOL", () => game.withdraw(S.withdrawTo), { rollup: false }),
+  "enter-game": () => act("Enter the game", async () => {
+    let s = S.snap!;
+    const w = connectedWallet();
+    if (s.sol < 0.03 * 1e9) {
+      if (!w) throw new Error("your game wallet has no devnet SOL: connect a wallet or use the faucet");
+      await topUp(game.me.publicKey, 200_000_000);
+      for (let i = 0; i < 20 && (await game.read()).sol < 0.03 * 1e9; i++) await new Promise((r) => setTimeout(r, 800));
+    }
+    s = await game.read();
+    if (s.where === "none") return game.join();
+  }, { rollup: false }),
+  buy: () => act(`Buy ${fmt(S.buy)} chips`, () => game.buy(S.currency, S.buy), { rollup: false }),
+  cashout: () => act("Cash out", () => game.cashOut(S.currency, S.snap!.player!.chips[S.currency]), { rollup: false }),
+  faucet: () => act("Test USDT faucet", game.faucet, { rollup: false }),
+  enter: () => act("Enter the floor", game.enterFloor, { rollup: false }),
+  leave: () => act("Leave the floor (can take a minute)", game.leaveFloor),
+  pack: () => {
+    S.packStage = "opening"; S.draw = null;
+    act("Open pack", async () => {
+      const d = await game.openPack(S.currency);
+      S.draw = d; S.packStage = "reveal"; S.pulls.unshift(d);
+    }, { done: () => (S.draw ? `You drew ${drew(S.draw.card)}.` : "") }).finally(() => { if (!S.draw) S.packStage = "idle"; render(); });
+  },
+  open: () => act("Open table", () => game.openTable(S.currency, S.tier, S.sel, S.up)),
+  close: () => act("Cancel table", game.closeTable),
+  challenge: (address) => act("Challenge", () => {
+    const t = S.snap!.openTables.find((x) => x.address === address);
+    if (!t) throw new Error("that table is gone");
+    return game.challenge(t, S.sel, S.up);
+  }),
+  settle: (address) => act("Settle", () => {
+    const t = S.snap!.battles.find((x) => x.address === address);
+    if (!t) throw new Error("that battle is already settled");
+    return game.settle(t);
+  }),
+  sell: () => { S.sellCard = S.sel; location.hash = "market"; },
+  list: () => act("List card", () => game.listCard(Math.min(S.sellCard, S.snap!.player!.cards.length - 1), S.currency, Number(S.sellPrice))),
+  cancel: (slot) => act("Cancel listing", () => game.cancelListing(Number(slot))),
+  "buy-card": (seen) => {
+    const [address, amount, curr, token, rarity] = seen.split("|");
+    const l = S.listings.find((x) => x.address === address);
+    if (!l) return status("That card is no longer for sale.", true);
+    act("Buy card", () => game.buyCard({ seller: l.seller, slot: l.slot, price: Number(amount), currency: Number(curr), card: { token: Number(token), rarity: Number(rarity) } }));
+  },
+};
+
+document.addEventListener("click", (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+  if (!el || (el as HTMLButtonElement).disabled) return;
+  ACTIONS[el.dataset.act!]?.(el.dataset.arg ?? "");
+  render();
+});
+document.addEventListener("input", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.dataset?.in === "sellPrice") S.sellPrice = el.value;
+  if (el.dataset?.in === "withdrawTo") S.withdrawTo = el.value;
+  render();
+});
+addEventListener("hashchange", () => { render(); scrollTo(0, 0); if (route() === "market" || route() === "cards") refresh(); });
+
+wireMenu();
+// The sprite and menu are wired once. Everything else is drawn from state.
+onWalletsChanged(() => { reconnect().then(render); render(); });
+reconnect().then(render);
+render();
+refresh();
+setInterval(() => {
+  render();
+  if (S.snap) autoSettle(S.snap);
+  if (document.visibilityState === "visible") refresh();
+}, 1500);
+void seat;
