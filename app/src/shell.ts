@@ -36,6 +36,8 @@ export interface ShellState {
   walletKind?: "wallet" | "game";
   /** Small gold badge on a nav item, e.g. a live battle. */
   badges?: Record<string, string>;
+  /** The sound button in the top bar: whether its panel is open, and the two switches. */
+  sound?: { open: boolean; music: boolean; fx: boolean };
 }
 
 export const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -48,6 +50,15 @@ export function sidebarHtml(s: ShellState): string {
   </aside>`;
 }
 
+const SPEAKER = (on: boolean) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/>${on ? '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' : '<path d="m17 9 5 6m0-6-5 6"/>'}</svg>`;
+
+function soundHtml(s: { open: boolean; music: boolean; fx: boolean }) {
+  const row = (key: string, label: string, on: boolean) =>
+    `<div class="sw"><span id="snd-${key}">${label}</span><button role="switch" aria-checked="${on}" aria-labelledby="snd-${key}" class="${on ? "on" : ""}" data-act="snd" data-arg="${key}"></button></div>`;
+  return `<span class="snd"><button class="icon-btn" data-act="sound" aria-label="Sound settings" aria-expanded="${s.open}" title="Sound">${SPEAKER(s.music || s.fx)}</button>
+    ${s.open ? `<div class="snd-pop" role="group" aria-label="Sound settings">${row("music", "Music", s.music)}${row("fx", "Effects", s.fx)}<small>Music plays during battles only.</small></div>` : ""}</span>`;
+}
+
 export function topbarHtml(s: ShellState): string {
   const unit = s.currency === 0 ? "SOL" : "test USDT";
   return `<header class="top">
@@ -58,6 +69,7 @@ export function topbarHtml(s: ShellState): string {
     <span class="seg" role="group" aria-label="Currency">
       <button data-act="currency" data-arg="0" class="${s.currency === 0 ? "on" : ""}">SOL</button>
       <button data-act="currency" data-arg="1" class="${s.currency === 1 ? "on" : ""}">test USDT</button></span>
+    ${s.sound ? soundHtml(s.sound) : ""}
     ${s.wallet ? `<a class="pill addr" href="#cashier" title="${s.wallet}">${s.walletKind === "game" ? '<span class="gw">Game wallet </span>' : ""}${shortAddr(s.wallet)}</a>` : `<button class="btn go sm" data-act="connect">Connect wallet</button>`}
   </header>`;
 }

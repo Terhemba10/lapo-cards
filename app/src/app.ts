@@ -1,3 +1,4 @@
+import { unlock, sfx, revealSound, setBattle, tickWatcher, getPrefs, setPref } from "./audio";
 import "./polyfill";
 import "./theme.css";
 import { installArt, TOKEN_INFO } from "./art";
@@ -37,6 +38,7 @@ const S = {
   modal: false,
   withdrawTo: "",
   packStage: "idle" as "idle" | "opening" | "reveal",
+  soundOpen: false,
   draw: null as Draw | null,
   pulls: [] as Draw[],
   result: null as Result | null,
@@ -432,11 +434,13 @@ function render() {
     if (r === "market") return marketPage(s);
     return cashierPage(s);
   })();
+  setBattle(!!s?.battles.length);
   const statusHtml = S.status.html ? `<p class="status ${S.status.bad ? "bad" : ""}" role="status" aria-live="polite">${S.status.html}</p>` : "";
   const html = shellHtml({
     route: r, wallet: wallet?.address ?? (joined ? game.me.publicKey.toBase58() : null), walletKind: wallet ? "wallet" : "game",
     chips: joined ? chipsOf(s!) : null, currency: S.currency,
     badges: s?.battles.length ? { play: "LIVE" } : undefined,
+    sound: { open: S.soundOpen, ...getPrefs() },
   }, `${statusHtml}${page}`);
   // Pop-ups live in their own layer, so a price tick behind them never restarts their animation.
   const layer = (S.modal ? modalHtml() : "") + (S.result ? resultHtml(S.result) : "");
@@ -505,6 +509,7 @@ function trackBattle(before: Snapshot | null, after: Snapshot) {
       : kind === "lose" ? `You lost ${fmt(ended.stake)} chips and your card` : kind === "refund" ? "Nobody settled within 15 seconds, so both stakes and cards were returned" : "Equal scores: stakes and cards returned",
     mineScore: me ? bp(me.total) : "n/a", theirScore: them ? bp(them.total) : "n/a",
   };
+  sfx(kind === "win" ? (jackpotHit ? "jackpot" : "win") : kind === "lose" ? "lose" : "even");
   S.history.unshift(`Battle: ${kind === "win" ? "won" : kind === "lose" ? "lost" : kind === "refund" ? "refunded" : "draw"} (${S.result.text})`);
   lastBattle = null;
   S.series = null;
@@ -526,10 +531,12 @@ function autoSettle(s: Snapshot) {
 const ACTIONS: Record<string, (arg: string) => void> = {
   go: (a) => { location.hash = a; },
   currency: (a) => { S.currency = Number(a) as 0 | 1; },
-  pick: (a) => { S.sel = Number(a); },
+  pick: (a) => { S.sel = Number(a); sfx("flip"); },
+  sound: () => { S.soundOpen = !S.soundOpen; },
+  snd: (a) => { setPref(a as "music" | "fx", !getPrefs()[a as "music" | "fx"]); },
   sellpick: (a) => { S.sellCard = Number(a); },
   tier: (a) => { S.tier = Number(a); },
-  dir: (a) => { S.up = a === "up"; },
+  dir: (a) => { S.up = a === "up"; sfx(S.up ? "up" : "down"); },
   filter: (a) => { S.filter = Number(a); },
   buyamt: (a) => { S.buy = Number(a); },
   connect: () => { S.modal = true; },
@@ -559,36 +566,43 @@ const ACTIONS: Record<string, (arg: string) => void> = {
   enter: () => act("Enter the floor", game.enterFloor, { rollup: false }),
   leave: () => act("Leave the floor (can take a minute)", game.leaveFloor),
   pack: () => {
-    S.packStage = "opening"; S.draw = null;
+    S.packStage = "opening"; S.draw = null; sfx("shuffle");
     act("Open pack", async () => {
       const d = await game.openPack(S.currency);
-      S.draw = d; S.packStage = "reveal"; S.pulls.unshift(d);
+      S.draw = d; S.packStage = "reveal"; S.pulls.unshift(d); revealSound(d.card.rarity);
     }, { done: () => (S.draw ? `You drew ${drew(S.draw.card)}.` : "") }).finally(() => { if (!S.draw) S.packStage = "idle"; render(); });
   },
-  open: () => act("Open table", () => game.openTable(S.currency, S.tier, S.sel, S.up)),
+  open: () => { sfx("stake"); act("Open table", () => game.openTable(S.currency, S.tier, S.sel, S.up)); },
   close: () => act("Cancel table", game.closeTable),
-  challenge: (address) => act("Challenge", () => {
+  challenge: (address) => { sfx("stake"); act("Challenge", () => {
     const t = S.snap!.openTables.find((x) => x.address === address);
     if (!t) throw new Error("that table is gone");
     return game.challenge(t, S.sel, S.up);
-  }),
+  }); },
   settle: (address) => act("Settle", () => {
     const t = S.snap!.battles.find((x) => x.address === address);
     if (!t) throw new Error("that battle is already settled");
     return game.settle(t);
   }),
   sell: () => { S.sellCard = S.sel; location.hash = "market"; },
-  list: () => act("List card", () => game.listCard(Math.min(S.sellCard, S.snap!.player!.cards.length - 1), S.currency, Number(S.sellPrice))),
+  list: () => act("List card", async () => { const sig = await game.listCard(Math.min(S.sellCard, S.snap!.player!.cards.length - 1), S.currency, Number(S.sellPrice)); sfx("stake"); return sig; }),
   cancel: (slot) => act("Cancel listing", () => game.cancelListing(Number(slot))),
   "buy-card": (seen) => {
     const [address, amount, curr, token, rarity] = seen.split("|");
     const l = S.listings.find((x) => x.address === address);
     if (!l) return status("That card is no longer for sale.", true);
-    act("Buy card", () => game.buyCard({ seller: l.seller, slot: l.slot, price: Number(amount), currency: Number(curr), card: { token: Number(token), rarity: Number(rarity) } }));
+    act("Buy card", async () => {
+      const sig = await game.buyCard({ seller: l.seller, slot: l.slot, price: Number(amount), currency: Number(curr), card: { token: Number(token), rarity: Number(rarity) } });
+      sfx("sale");
+      return sig;
+    });
   },
 };
 
+// Browsers keep sound off until the player has clicked or tapped once.
+for (const type of ["click", "touchend", "keydown"]) document.addEventListener(type, unlock, { passive: true });
 document.addEventListener("click", (e) => {
+  if (S.soundOpen && !(e.target as HTMLElement).closest(".snd")) { S.soundOpen = false; render(); }
   const el = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
   if (!el || (el as HTMLButtonElement).disabled) return;
   ACTIONS[el.dataset.act!]?.(el.dataset.arg ?? "");
@@ -603,6 +617,8 @@ document.addEventListener("input", (e) => {
 addEventListener("hashchange", () => { render(); scrollTo(0, 0); if (route() === "market" || route() === "cards") refresh(); });
 
 wireMenu();
+// The last 10 seconds of a battle tick once a second.
+setInterval(() => { const t = S.snap?.battles[0]; tickWatcher(t ? Math.ceil(t.endsAt - Date.now() / 1000) : null); }, 250);
 // The sprite and menu are wired once. Everything else is drawn from state.
 onWalletsChanged(() => { reconnect().then(render); render(); });
 reconnect().then(render);
