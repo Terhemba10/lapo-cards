@@ -1,0 +1,12 @@
+14:40:16 attempt 1
+14:40:34   wallets ready
+14:40:48   winner holds Epic token 4
+14:41:25   7 of 8 challengers hold token 4
+14:42:29   battle 1/5 (crank scheduled, 57 s): streak 0 -> 1, wins 1, jackpot 25331 -> 25335
+14:43:33   battle 2/5 (crank scheduled, 57 s): streak 1 -> 2, wins 2, jackpot 25335 -> 25339
+14:44:37   battle 3/5 (crank scheduled, 58 s): streak 2 -> 3, wins 3, jackpot 25339 -> 25343
+14:45:41   battle 4/5 (crank scheduled, 57 s): streak 3 -> 4, wins 4, jackpot 25343 -> 25347
+14:46:46   battle 5/5 (crank scheduled, 59 s): streak 4 -> 0, wins 5, jackpot 25347 -> 0
+14:46:46   5th win: winner gained 25396 chips (payout 95 + jackpot 25347 + this battle's cut 4 - 50 stake = 25396); jackpot after 0; streak 0
+14:46:46 JACKPOT: PASS
+14:48:22   wrapped up

@@ -15,7 +15,7 @@ async function attempt(n) {
   log(`attempt ${n}`);
   const [w, ...ls] = wallets(1 + LOSERS);
   try {
-    await fund([w, ...ls], CUR === SOL ? 0.16 : 0.07);
+    await fund([w, ...ls], CUR === SOL ? 0.15 : 0.07); if (CUR === SOL) await fund([w], 0.1);
     await Promise.all([w, ...ls].map((k, i) => setup(k, { currency: CUR, chips: i === 0 ? 1800 : 1400 })));
     log("  wallets ready");
     // The winner opens packs until it holds an Epic or better.

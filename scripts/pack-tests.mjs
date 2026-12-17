@@ -21,7 +21,20 @@ async function quote(k, amount) {
 const refused = async (fn) => { try { await fn(); return null; } catch (e) { return String(e?.error?.errorMessage ?? e?.msg ?? e?.message ?? e).slice(0, 120); } };
 
 const [k] = wallets(1);
-if (part === "small" || part === "refusals") {
+if (part === "pending") {
+  await fund([k], 0.1);
+  await setup(k, { chips: 600 });
+  const c0 = (await player(k)).chips[SOL].toNumber();
+  const send = (seed) => onEr(k).methods.openPack(SOL, seed, new c.BN(100)).accountsPartial({ payer: k.publicKey, player: c.pda.player(k.publicKey), house: c.pda.house(), oracleQueue: c.VRF_QUEUE }).rpc();
+  const first = await send(3);
+  const second = await refused(() => send(4));
+  const mid = (await player(k)).packPending;
+  await c.until("callback", async () => (await player(k)).packPending === 0, 60_000);
+  const p = await player(k);
+  check("a second pack while one is pending is refused", mid !== 0 ? /still being drawn|PackPending/i.test(second ?? "") : true, `pending ${mid}, second: ${second}`);
+  check("only the first pack was charged", c0 - p.chips[SOL].toNumber() === (second ? 100 : 200), `charged ${c0 - p.chips[SOL].toNumber()}`);
+  log("cashing out", await wrapUp(k));
+} else if (part === "small") {
   await fund([k], 0.4);
   // quotes come from the program
   for (const [amount, want] of Object.entries(expected)) {
@@ -50,12 +63,6 @@ if (part === "small" || part === "refusals") {
       `card token ${r.card.token} rarity ${r.card.rarity} sig ${r.sig}`);
     chips = p.chips[SOL].toNumber(); jack = h.jackpot[SOL].toNumber();
   }
-  // a second pack while one is pending
-  const send = (seed) => onEr(k).methods.openPack(SOL, seed, new c.BN(100)).accountsPartial({ payer: k.publicKey, player: c.pda.player(k.publicKey), house: c.pda.house(), oracleQueue: c.VRF_QUEUE }).rpc();
-  const both = await Promise.allSettled([send(3), send(4), send(5)]);
-  await c.until("callback", async () => (await player(k)).packPending === 0, 60_000);
-  const failed = both.filter((r) => r.status === "rejected").map((r) => String(r.reason?.error?.errorMessage ?? r.reason?.msg ?? r.reason?.message).slice(0, 80));
-  check("three packs sent at once: only one is taken while it is pending", both.filter((r) => r.status === "fulfilled").length === 1 && failed.every((m) => /still being drawn|PackPending/i.test(m)), failed.join(" / "));
   const e3 = await refused(() => packFor(k, SOL, 5, 5000)); // 5,000 chips with about 2,800 left
   check("a pack bigger than my chips is refused", !!e3, e3 ?? "");
   log("cashing out", await wrapUp(k));

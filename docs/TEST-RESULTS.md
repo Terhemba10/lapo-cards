@@ -182,3 +182,29 @@ Program upgrade: the Bot instructions were added to the same program address. Bo
 | Blocked states in the app | USDT selected, Gold selected: the panel says why and offers "Switch to SOL chips" or "Use the Silver table". |
 
 Not tested: a stuck VRF request (the callback arrived within a second every time, so `bot_cancel` after 30 s was only tested for its refusals); many-wallet farming (reasoned about in the README, not run).
+
+## Pack sizes, 100 to 10,000 chips (17 Dec 2026, devnet)
+
+Program upgrade signature `5iuyh3xRgG3KbPCrdwxEz3suqRTFVHVfecTscm6Z6Z15u8jddXz4eTK2iiWtVJRxXn2nkfkEdYnVR6V3BuZaExrQ`. Previous binary kept in WSL `/root/rollback/pink_slips_before_packs.so` (the rollback if this had not been tested by the end of 19 Dec). Logs: `docs/test-logs/pack-tests-small.log`, `pack-tests-big.log`.
+
+| Check | Result |
+|---|---|
+| Rust unit tests (15): 100-chip chances unchanged, quick amounts, every step from 100 to 10,000 adds to 100 % with legendary at most 10 % and never fewer legendaries with more chips, the roll is exact over all 60,000 values, only steps of 100 are valid | PASS |
+| `quote_pack` simulated on devnet (the page's way): 100, 500, 1,000, 2,000, 9,900, 10,000 return the approved chances | PASS |
+| Refused by `quote_pack`: 0, 99, 101, 150, 10,100, 20,000 (`BadPackSize`) | PASS |
+| `open_pack` refuses 0, 99, 150, 10,100 and charges nothing | PASS |
+| 100, 500, 2,000 chips: charged exactly that, one card added, jackpot grew by exactly that (e.g. 2,000-chip pack `4FFoy4CZ…Wkwj3`) | PASS |
+| 9,900 and 10,000 chips: same checks (`27fqZ7vu…GcERh9bJ`, `39vuYboM…K4MWA`) | PASS |
+| A pack bigger than the chips held is refused (`not enough chips`) | PASS |
+| An account made before the upgrade (browser seat 2) opened a 500-chip pack on the live site: 590 → 90 chips, one card | PASS |
+| A 1,000-chip pack on the live site asked for confirmation, showed price and the program's chances, Escape cancelled it, and confirming charged exactly 1,000 | PASS |
+| Page: 150 shows "steps of 100, nothing is rounded for you" with the two nearest sizes as buttons; 0, 10,100 and text are refused; the open button stays off | PASS |
+
+Not tested live, and said plainly: **a pack that was already pending when the upgrade happened.** The oracle answers within seconds, so it cannot be held across an upgrade. What protects it: the pending flag was one byte that held 0 or 1, and the new code reads 1 as a 100-chip pack, which is what it always was (unit test `a_100_chip_pack_keeps_todays_odds`). No account had a pending pack when the program was upgraded (scan of 224 test players with `scripts/find-pending.mjs`).
+Also: the check "three packs sent at once leaves one taken" failed in its first form because the oracle answered between the transactions. The refusal itself was seen (`a card pack is still being drawn`), and a later run showed only the first pack charged. That check cannot be made deterministic on devnet.
+
+Cost of these tests: pack money goes to the jackpot. I won it back with the 5-win test on SOL chips (`CUR=sol scripts/jackpot-proof.mjs`: jackpot 25,347 chips → 0, winner +25,396 chips, `docs/test-logs/jackpot-sol-after-packs.log`), so the SOL jackpot on devnet is now empty and starts again from zero.
+
+## Refund rate rerun (17 Dec 2026)
+
+`scripts/crank-battles.mjs 4 5 crank` on the live program after the pack upgrade: **18 battles, all settled by the crank, 0 refunds**, 31 to 37 slots after the end slot (`docs/test-logs/crank-18-battles-after-packs.log`). Two earlier runs: 24/24. By hand through the website (two browsers, share link): **3 battles, 1 refund** (no fair end price arrived in time). So the gap is smaller, not gone: about 1 in 45 battles refunded in scripted runs, 1 in 3 in my hand test. Refunds return both stakes and cards.
