@@ -39,5 +39,5 @@ Players collect token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP) in four 
 
 - Devnet only. Test SOL and a test USDT with no value. Practice mode is simulated and labelled so.
 - Known limits are listed in the README (the settle-timing gap is smaller, not gone; jackpot farming with two wallets; the Bot can be drained by many wallets, and others).
-- Phantom was used by the project owner on devnet with two accounts to send SOL to their game wallets. Withdrawing SOL back to Phantom has not been verified on devnet yet, so it is not claimed.
+- Phantom was used by the project owner on devnet with two accounts to send SOL to their game wallets. Withdrawing SOL from the game wallet back to Phantom was confirmed on devnet.
 - In the demo video, clips tagged LIVE were recorded on the live site; clips tagged PAST are explorer pages of earlier transactions.
