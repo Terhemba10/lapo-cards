@@ -6,7 +6,7 @@ Every clip carries a tag: **LIVE** (recorded on https://lapocards.vercel.app on 
 
 | Scene | Time | Picture | Voice |
 |---|---|---|---|
-| 1 | 0:00 | LIVE: result of a real Bot battle (a loss), then Home | Stake a token card, call its real price for 60 seconds, and take your rival's card. This is Lapo Cards, on Solana devnet, with test tokens only. |
+| 1 | 0:00 | LIVE: result of a real Bot battle that I won (the second of two attempts on the demo wallet; the first was lost, and nothing was edited), then Home | Stake a token card, call its real price for 60 seconds, and take your rival's card. This is Lapo Cards, on Solana devnet, with test tokens only. |
 | 2 | 0:11 | LIVE: My Cards, Packs with 100, 500, 2,000 and the refusal of 150 | Pack sizes 100 to 10,000, chances calculated by the program, nothing rounded. |
 | 3 | 0:37 | LIVE pack opening; PAST explorer page of a 500-chip pack | VRF randomness; the explorer page is past history. |
 | 4 | 0:50 | LIVE Cashier; PAST explorer pages of both Phantom accounts; a card saying no withdrawal was found | Phantom accounts only send SOL to their game wallets. |
