@@ -13,7 +13,7 @@ Everything is Solana **devnet** with test tokens. Every clip carries a small tag
 
 | Wallet | What it is | What it did (devnet, 17 Dec) |
 |---|---|---|
-| `Phantom 1` | Your Phantom account 1 (it holds the SOL) | Received 5 SOL from a faucet-style transfer, then sent 0.2, 0.2, 0.1 and 0.5 SOL to its game wallet. It has never received anything back. |
+| `Phantom 1` | Your Phantom account 1 (it holds the SOL) | Received 5 SOL from another devnet address, then sent 0.2, 0.2, 0.1 and 0.5 SOL to its game wallet. It has never received anything back. |
 | `68jJ9eMw…DYwe` | Game wallet of Phantom 1 | Joined, bought chips, opened 3 packs of 100 and 3 of 500 chips, opened tables, challenged and was challenged, played the Bot twice, listed and bought cards, left the floor and cashed out once. |
 | `Phantom 2` | Your Phantom account 2 | Sent 0.2, 0.12 and 0.5 SOL to its game wallet. Nothing back. |
 | `9o5MGXBD…CHPd` | Game wallet of Phantom 2 | Joined, bought chips, opened packs (3 of 100, then 2,000, 500, 500, 500), opened and challenged tables, listed and bought cards, cashed out once. **It has an open table (JUP up, Bronze) that you can cancel in your browser.** |
@@ -36,7 +36,7 @@ Everything is Solana **devnet** with test tokens. Every clip carries a small tag
 | 6 | 1:40–1:58 | **LIVE.** Play the Bot panel with its limits; a battle labelled Bot. **PAST, 17 DEC:** your Bot challenge `8SZF8ggx…` on the explorer | Nobody online? Play the Bot. It has no private key at all. Its card and its call come from the same randomness, after I lock in. It never counts towards the jackpot, and it has limits for every player. |
 | 7 | 1:58–2:14 | **LIVE.** Market: list and buy a card. **PAST, 17 DEC:** your ListCard and BuyCard transactions | Cards can be traded on the market. Five wins in a row pays the jackpot. |
 | 8 | 2:14–2:30 | **YOUR RECORDING:** Cash out and Withdraw back to Phantom, with the explorer pages for those two transactions (only once you have done it) | Then I cash out and send the SOL back to Phantom. Both steps are on the explorer. |
-| 9 | 2:30–2:45 | Test results page, the known limits, the closing card with the URL and the music credit | It all runs on the rollup with no wallet popups. The tests and their transactions are public. The limits are listed honestly: the timing gap is smaller, not gone, and about one battle in thirty can end in a refund. Lapo Cards, live on devnet. |
+| 9 | 2:30–2:45 | Test results page, the known limits, the closing card with the URL and the music credit | It all runs on the rollup with no wallet popups. The tests and their transactions are public. The limits are listed honestly: the timing gap is smaller, not gone, and a battle can still end in a refund. Lapo Cards, live on devnet. |
 
 About 410 spoken words. If the read runs long, scene 7 is cut first. If step 8 is not done by recording time, scene 8 is dropped and scene 4 says "this is how SOL goes in"; the video will not claim a withdrawal that did not happen.
 
