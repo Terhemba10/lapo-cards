@@ -204,7 +204,7 @@ pub mod pink_slips {
 
     /// Leave the floor so chips can be bought or cashed out.
     pub fn leave_floor(ctx: Context<LeaveFloor>) -> Result<()> {
-        require!(!ctx.accounts.player.pack_pending, GameError::PackPending);
+        require!(ctx.accounts.player.pack_pending == 0, GameError::PackPending);
         require!(ctx.accounts.table.status == Status::Empty, GameError::TableBusy);
         // A challenger who left mid-battle would make it impossible to settle.
         require!(ctx.accounts.player.escrowed == 0, GameError::CardInPlay);
@@ -223,14 +223,29 @@ pub mod pink_slips {
 
     // ---------- card packs (VRF) ----------
 
-    pub fn open_pack(ctx: Context<OpenPack>, currency: u8, client_seed: u8) -> Result<()> {
+    /// The chances the program gives a pack of `amount` chips, in basis points: common, rare, epic, legendary.
+    /// The website asks this instead of keeping its own table. Takes no accounts and changes nothing.
+    pub fn quote_pack(_ctx: Context<QuotePack>, amount: u64) -> Result<()> {
+        require!(valid_pack(amount), GameError::BadPackSize);
+        let o = pack_odds(amount);
+        let mut out = Vec::with_capacity(8);
+        for v in o {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        anchor_lang::solana_program::program::set_return_data(&out);
+        Ok(())
+    }
+
+    /// Buys one pack for exactly `amount` chips (100 to 10,000, steps of 100). Anything else is refused, never rounded.
+    pub fn open_pack(ctx: Context<OpenPack>, currency: u8, client_seed: u8, amount: u64) -> Result<()> {
+        require!(valid_pack(amount), GameError::BadPackSize);
         let p = &mut ctx.accounts.player;
-        require!(!p.pack_pending, GameError::PackPending);
+        require!(p.pack_pending == 0, GameError::PackPending);
         require!(p.has_room(), GameError::CollectionFull);
-        p.spend(currency, PACK_PRICE)?;
-        p.pack_pending = true;
+        p.spend(currency, amount)?;
+        p.pack_pending = (amount / PACK_STEP) as u8;
         // Pack money goes to the jackpot, so the chips stay backed by the vault.
-        ctx.accounts.house.jackpot[currency as usize] += PACK_PRICE;
+        ctx.accounts.house.jackpot[currency as usize] += amount;
 
         let ix = create_request_randomness_ix(RequestRandomnessParams {
             payer: ctx.accounts.payer.key(),
@@ -252,10 +267,11 @@ pub mod pink_slips {
 
     pub fn pack_callback(ctx: Context<PackCallback>, randomness: [u8; 32]) -> Result<()> {
         let p = &mut ctx.accounts.player;
-        require!(p.pack_pending, GameError::NoPack);
-        let (token, rarity) = roll_card(randomness[0], unbiased_roll(&randomness[1..]));
+        require!(p.pack_pending != 0, GameError::NoPack);
+        // 1 is a 100-chip pack, which is also what an old account's `true` means.
+        let (token, rarity) = roll_card(randomness[0], unbiased_roll(&randomness[1..]), p.pack_pending);
         p.push(Card { token, rarity })?;
-        p.pack_pending = false;
+        p.pack_pending = 0;
         Ok(())
     }
 
@@ -774,7 +790,8 @@ pub struct Player {
     pub wins: u32,
     pub losses: u32,
     pub streak: u8,
-    pub pack_pending: bool,
+    /// 0 none; otherwise the pack's price in chips divided by 100. An old `true` (1) is a 100-chip pack.
+    pub pack_pending: u8,
     pub card_count: u8,
     pub cards: [Card; MAX_CARDS],
 }
@@ -788,7 +805,7 @@ impl Player {
     /// Space is reserved for staked cards so they can always come back, and for a
     /// pack still being drawn so its callback cannot fail.
     fn has_room(&self) -> bool {
-        ((self.card_count + self.escrowed + self.pack_pending as u8) as usize) < MAX_CARDS
+        ((self.card_count + self.escrowed + (self.pack_pending != 0) as u8) as usize) < MAX_CARDS
     }
     fn give_back(&mut self, c: Card) -> Result<()> {
         self.escrowed -= 1;
@@ -1102,6 +1119,9 @@ pub struct LeaveFloor<'info> {
     pub table: Account<'info, Table>,
 }
 
+#[derive(Accounts)]
+pub struct QuotePack {}
+
 #[vrf]
 #[derive(Accounts)]
 pub struct OpenPack<'info> {
@@ -1305,6 +1325,8 @@ pub enum GameError {
     NotEnoughChips,
     #[msg("a card pack is still being drawn")]
     PackPending,
+    #[msg("a pack costs 100 to 10,000 chips, in steps of 100")]
+    BadPackSize,
     #[msg("no card pack was requested")]
     NoPack,
     #[msg("card collection is full")]

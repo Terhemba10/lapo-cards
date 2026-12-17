@@ -1,5 +1,5 @@
 // Reading game state from chain and building every action.
-import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, SystemProgram, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import * as anchor from "@anchor-lang/core";
 import {
   ata, base, crankFor, DELEGATION, er, FEEDS, HYDRA, HYDRA_VAULT, MAGIC, pda, program, PROGRAM_ID, send, sleep, TOKEN_PROGRAM, VRF_QUEUE,
@@ -7,7 +7,7 @@ import {
 import { gameWallet } from "./wallet";
 
 import { FAIR_WINDOW_SLOTS, SETTLE_WINDOW, SLOT_DEADLINE } from "./rules";
-export { STAKES, TIERS, PACK_PRICE, SETTLE_WINDOW, FAIR_WINDOW_SLOTS } from "./rules";
+export { STAKES, TIERS, PACK_PRICE, PACK_MIN, PACK_MAX, PACK_STEP, PACK_QUICK, SETTLE_WINDOW, FAIR_WINDOW_SLOTS } from "./rules";
 export const TOKENS = ["BTC", "ETH", "SOL", "BONK", "DOGE", "WIF", "PEPE", "JUP"];
 export const RARITIES = ["Common", "Rare", "Epic", "Legendary"];
 export const LAMPORTS_PER_CHIP = 100_000;
@@ -22,7 +22,7 @@ let usdtMint: PublicKey | null = null;
 
 export interface Card { token: number; rarity: number }
 export interface PlayerState {
-  chips: [number, number]; cards: Card[]; wins: number; losses: number; streak: number; packPending: boolean; escrowed: number;
+  chips: [number, number]; cards: Card[]; wins: number; losses: number; streak: number; /** 0 none, otherwise the pack's price divided by 100 */ packPending: number; escrowed: number;
 }
 export interface TableState {
   address: string; creator: PublicKey; challenger: PublicKey; stake: number; currency: number;
@@ -56,7 +56,7 @@ export const isBot = (k: PublicKey) => k.equals(pda.bot());
 const decodePlayer = (p: any): PlayerState => ({
   chips: [p.chips[0].toNumber(), p.chips[1].toNumber()],
   cards: p.cards.slice(0, p.cardCount),
-  wins: p.wins, losses: p.losses, streak: p.streak, packPending: p.packPending, escrowed: p.escrowed,
+  wins: p.wins, losses: p.losses, streak: p.streak, packPending: Number(p.packPending), escrowed: p.escrowed,
 });
 const decodeTable = (address: PublicKey, t: any): TableState => ({
   address: address.toBase58(),
@@ -201,12 +201,29 @@ export async function leaveFloor(): Promise<string> {
 export interface Draw { card: Card; request: string; callback: string | null }
 
 /** Pays for a pack and asks the VRF oracle for a random card. The card arrives later: see `finishDraw`. */
-export async function requestPack(currency: number): Promise<string> {
+export async function requestPack(currency: number, amount: number): Promise<string> {
   const house = pda.house();
   const seed = crypto.getRandomValues(new Uint8Array(1))[0];
-  return send(er, [await ix(onEr.methods.openPack(currency, seed).accountsPartial({
+  return send(er, [await ix(onEr.methods.openPack(currency, seed, new anchor.BN(amount)).accountsPartial({
     payer: owner, player, house, oracleQueue: VRF_QUEUE,
   }))], me);
+}
+
+/**
+ * The chances the program itself gives a pack of `amount` chips, as percentages [common, rare, epic, legendary].
+ * The page keeps no table of its own: it simulates the program's quote_pack instruction and reads what comes back.
+ */
+export async function quotePack(amount: number): Promise<[number, number, number, number]> {
+  const instruction = await onBase.methods.quotePack(new anchor.BN(amount)).accounts({}).instruction();
+  const { blockhash } = await base.getLatestBlockhash();
+  const message = new TransactionMessage({ payerKey: owner, recentBlockhash: blockhash, instructions: [instruction] }).compileToV0Message();
+  const sim = await base.simulateTransaction(new VersionedTransaction(message), { sigVerify: false, replaceRecentBlockhash: true });
+  if (sim.value.err) throw new Error(`the program refused this amount: ${JSON.stringify(sim.value.err)}`);
+  const data = sim.value.returnData?.data?.[0];
+  if (!data) throw new Error("the program gave no answer");
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  const v = new DataView(bytes.buffer);
+  return [0, 2, 4, 6].map((o) => v.getUint16(o, true) / 100) as [number, number, number, number];
 }
 
 /** Devnet SOL balance of any address, for showing the connected wallet next to the game wallet. */

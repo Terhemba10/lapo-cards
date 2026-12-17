@@ -3186,6 +3186,9 @@
     },
     {
       "name": "open_pack",
+      "docs": [
+        "Buys one pack for exactly `amount` chips (100 to 10,000, steps of 100). Anything else is refused, never rounded."
+      ],
       "discriminator": [
         75,
         203,
@@ -3288,6 +3291,10 @@
         {
           "name": "client_seed",
           "type": "u8"
+        },
+        {
+          "name": "amount",
+          "type": "u64"
         }
       ]
     },
@@ -3517,6 +3524,30 @@
           "type": {
             "vec": "bytes"
           }
+        }
+      ]
+    },
+    {
+      "name": "quote_pack",
+      "docs": [
+        "The chances the program gives a pack of `amount` chips, in basis points: common, rare, epic, legendary.",
+        "The website asks this instead of keeping its own table. Takes no accounts and changes nothing."
+      ],
+      "discriminator": [
+        42,
+        206,
+        114,
+        222,
+        113,
+        51,
+        47,
+        200
+      ],
+      "accounts": [],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
         }
       ]
     },
@@ -4067,151 +4098,156 @@
     },
     {
       "code": 6003,
+      "name": "BadPackSize",
+      "msg": "a pack costs 100 to 10,000 chips, in steps of 100"
+    },
+    {
+      "code": 6004,
       "name": "NoPack",
       "msg": "no card pack was requested"
     },
     {
-      "code": 6004,
+      "code": 6005,
       "name": "CollectionFull",
       "msg": "card collection is full"
     },
     {
-      "code": 6005,
+      "code": 6006,
       "name": "NoCard",
       "msg": "you do not have that card"
     },
     {
-      "code": 6006,
+      "code": 6007,
       "name": "BadTable",
       "msg": "unknown table tier"
     },
     {
-      "code": 6007,
+      "code": 6008,
       "name": "TableBusy",
       "msg": "table is busy"
     },
     {
-      "code": 6008,
+      "code": 6009,
       "name": "OwnTable",
       "msg": "you cannot challenge your own table"
     },
     {
-      "code": 6009,
+      "code": 6010,
       "name": "NotLive",
       "msg": "no live battle"
     },
     {
-      "code": 6010,
+      "code": 6011,
       "name": "TooEarly",
       "msg": "battle timer is still running"
     },
     {
-      "code": 6011,
+      "code": 6012,
       "name": "BadFeed",
       "msg": "wrong price feed"
     },
     {
-      "code": 6012,
+      "code": 6013,
       "name": "StalePrice",
       "msg": "price is stale"
     },
     {
-      "code": 6013,
+      "code": 6014,
       "name": "BadCurrency",
       "msg": "currency must be SOL or USDT"
     },
     {
-      "code": 6014,
+      "code": 6015,
       "name": "CardInPlay",
       "msg": "finish your battles and cancel your listings first"
     },
     {
-      "code": 6015,
+      "code": 6016,
       "name": "NotAdmin",
       "msg": "admin only"
     },
     {
-      "code": 6016,
+      "code": 6017,
       "name": "NotListed",
       "msg": "that card is not listed"
     },
     {
-      "code": 6017,
+      "code": 6018,
       "name": "AlreadyListed",
       "msg": "that listing slot is already in use"
     },
     {
-      "code": 6018,
+      "code": 6019,
       "name": "PriceChanged",
       "msg": "the listing changed, check the price again"
     },
     {
-      "code": 6019,
+      "code": 6020,
       "name": "OwnListing",
       "msg": "you cannot buy your own card"
     },
     {
-      "code": 6020,
+      "code": 6021,
       "name": "BadPrice",
       "msg": "price must be between 20 and 1000000 chips"
     },
     {
-      "code": 6021,
+      "code": 6022,
       "name": "BadSlot",
       "msg": "unknown listing slot"
     },
     {
-      "code": 6022,
+      "code": 6023,
       "name": "NoFairPrice",
       "msg": "no end price has been published since the timer ended"
     },
     {
-      "code": 6023,
+      "code": 6024,
       "name": "FuelLow",
       "msg": "the crank fuel account is low"
     },
     {
-      "code": 6024,
+      "code": 6025,
       "name": "OldBattle",
       "msg": "this battle started before the slot timer and has no crank"
     },
     {
-      "code": 6025,
+      "code": 6026,
       "name": "TooLate",
       "msg": "the timer already ended"
     },
     {
-      "code": 6026,
+      "code": 6027,
       "name": "BadCrank",
       "msg": "wrong crank account"
     },
     {
-      "code": 6027,
+      "code": 6028,
       "name": "BadPlayer",
       "msg": "wrong player account"
     },
     {
-      "code": 6028,
+      "code": 6029,
       "name": "BotSolOnly",
       "msg": "the Bot only plays SOL tables"
     },
     {
-      "code": 6029,
+      "code": 6030,
       "name": "BotStake",
       "msg": "the Bot only plays Bronze and Silver tables"
     },
     {
-      "code": 6030,
+      "code": 6031,
       "name": "BotBusy",
       "msg": "the Bot is out of chips or cards right now"
     },
     {
-      "code": 6031,
+      "code": 6032,
       "name": "BotLimit",
       "msg": "you have reached your limit for battles against the Bot"
     },
     {
-      "code": 6032,
+      "code": 6033,
       "name": "NotPending",
       "msg": "no Bot request is waiting"
     }
@@ -4403,7 +4439,10 @@
           },
           {
             "name": "pack_pending",
-            "type": "bool"
+            "docs": [
+              "0 none; otherwise the pack's price in chips divided by 100. An old `true` (1) is a 100-chip pack."
+            ],
+            "type": "u8"
           },
           {
             "name": "card_count",

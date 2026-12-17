@@ -9,7 +9,7 @@ import * as game from "./game";
 import type { Card, Listing, Snapshot, TableState } from "./game";
 import {
   BOT_CANCEL_SLOTS, BOT_DAY_BATTLES, BOT_DAY_STAKE, BOT_LIFETIME, BOT_MAX_STAKE, BOT_WINDOW_SECS,
-  bp, fmtExact, fmtPrice, JACKPOT_STREAK, PACK_PRICE, priceMove, score, SETTLE_WINDOW, splitPot, splitSale, STAKES, TIERS,
+  bp, fmtExact, fmtPrice, JACKPOT_STREAK, PACK_PRICE, PACK_CONFIRM_AT, priceMove, score, SETTLE_WINDOW, splitPot, splitSale, STAKES, TIERS,
 } from "./rules";
 import { ICONS, shellHtml, wireMenu } from "./shell";
 import {
@@ -37,6 +37,9 @@ const S = {
   buy: 500,
   sellCard: 0,
   sellPrice: "100",
+  packAmt: "100",
+  packConfirm: false,
+  quotes: {} as Record<number, { odds: [number, number, number, number] | null; err?: string }>,
   modal: false,
   activityOpen: false,
   withdrawTo: "",
@@ -133,7 +136,7 @@ function homePage(s: Snapshot | null) {
   </section>
   <div class="ticker" aria-label="Live prices">${prices}</div>
   <div class="tiles">
-    <div class="tile"><div class="ico">${ICONS.packs}</div><h3>Provably random packs</h3><p>Every draw uses MagicBlock VRF. True odds: 60 / 25 / 12 / 3 %.</p></div>
+    <div class="tile"><div class="ico">${ICONS.packs}</div><h3>Provably random packs</h3><p>Every draw uses MagicBlock VRF. A 100-chip pack: 60 / 25 / 12 / 3 %. Bigger packs improve the chances, never guarantee.</p></div>
     <div class="tile"><div class="ico">${ICONS.play}</div><h3>Fast battles</h3><p>Tables run on an Ephemeral Rollup: no popups, no gas, live oracle prices.</p></div>
     <div class="tile"><div class="ico">${ICONS.market}</div><h3>Card market</h3><p>List a card for chips, or buy one. Same 5% fee, shown before you list.</p></div>
     <div class="tile gold"><div class="ico">${ICONS.jackpot}</div><h3>Jackpot</h3><p><b class="num big-gold">${s ? fmt(s.jackpot[S.currency]) : "…"}</b> ${unit()} chips. Win ${JACKPOT_STREAK} in a row to take it.</p></div>
@@ -400,22 +403,74 @@ function cardsPage(s: Snapshot) {
       ${S.filter < 0 ? `<button class="empty-slot card-btn" data-act="go" data-arg="packs"><div><div style="font-size:30px">+</div>Open a pack<br><small>${PACK_PRICE} chips</small></div></button>` : ""}</div>${detail}</div>`;
 }
 
+/** What the Packs box says about the typed amount: a valid size, or why not. Nothing is ever rounded for the player. */
+function packAmount(): { n: number | null; why: string; near: number[] } {
+  const raw = S.packAmt.replace(/[,\s]/g, "");
+  if (!/^\d+$/.test(raw)) return { n: null, why: "Type a whole number of chips.", near: [] };
+  const n = Number(raw);
+  if (n < game.PACK_MIN) return { n: null, why: `The smallest pack is ${fmt(game.PACK_MIN)} chips.`, near: [] };
+  if (n > game.PACK_MAX) return { n: null, why: `The largest pack is ${fmt(game.PACK_MAX)} chips.`, near: [] };
+  if (n % game.PACK_STEP) {
+    const lo = n - (n % game.PACK_STEP);
+    return { n: null, why: `Packs go up in steps of ${game.PACK_STEP}. Nothing is rounded for you: choose one.`, near: [lo, lo + game.PACK_STEP] };
+  }
+  return { n, why: "", near: [] };
+}
+
+/** Asks the program for the chances of the typed amount, once per amount. */
+function wantQuote(n: number) {
+  if (S.quotes[n]) return;
+  S.quotes[n] = { odds: null };
+  game.quotePack(n)
+    .then((odds) => { S.quotes[n] = { odds }; })
+    .catch((e) => { delete S.quotes[n]; S.quotes[n] = { odds: null, err: String(e?.message ?? e) }; })
+    .finally(() => render());
+}
+
+function oddsRows(odds: [number, number, number, number] | null) {
+  const names = ["Common", "Rare", "Epic", "Legendary"];
+  return names.map((name, r) => `<div class="line"><b style="color:${RARITY_COLORS[r]};width:90px">${name}</b><div class="grow"><div class="meter"><i style="width:${(odds?.[r] ?? 0) * 1.6}%;background:${RARITY_COLORS[r]}"></i></div></div><b class="num">${odds ? `${odds[r]}%` : "…"}</b></div>`).join("");
+}
+
 function packsPage(s: Snapshot) {
   if (!s.player) return setupPanel(s);
   const chips = s.player.chips[S.currency];
-  const can = s.where === "rollup" && chips >= PACK_PRICE && !s.player.packPending;
-  const odds = [["Common", 60, 0], ["Rare", 25, 1], ["Epic", 12, 2], ["Legendary", 3, 3]] as const;
+  const amt = packAmount();
+  const n = amt.n;
+  if (n !== null) wantQuote(n);
+  const quote = n !== null ? S.quotes[n] : undefined;
+  const afford = n !== null && chips >= n;
+  const can = s.where === "rollup" && afford && !s.player.packPending && !!quote?.odds;
   const stageHtml = s.player.packPending && !packOpen
     ? `<div class="pack shake"><span>Lapo<br>Pack</span></div><p class="mute" style="text-align:center">A pack is waiting for its random result from the VRF oracle. Your card appears in My Cards when it arrives.</p>${btn("packcheck", "Check now", { cls: "sm" })}`
     : `<div class="pack"><span>Lapo<br>Pack</span></div>`;
-  const hint = s.where !== "rollup" ? `You are off the floor. ${btn("enter", "Enter the floor", { cls: "sm go" })}` : chips < PACK_PRICE ? `You have ${fmt(chips)} ${unit()} chips, a pack costs ${PACK_PRICE}. ${btn("getchips", "Get chips", { cls: "sm get-chips" })}` : "Pack money goes to the jackpot.";
-  return `<div class="head"><div><h1>Packs</h1><small>Each draw is random from MagicBlock VRF, with the odds below</small></div></div>
-  <div class="grid cols2 wide"><div class="panel" style="text-align:center">${stageHtml}
-    <div class="row" style="justify-content:center;margin-top:14px">${btn("pack", `Open pack · ${PACK_PRICE} ${unit()} chips`, { cls: "go big", off: !can })}</div>
+  const hint = s.where !== "rollup" ? `You are off the floor. ${btn("enter", "Enter the floor", { cls: "sm go" })}` : n !== null && !afford ? `You have ${fmt(chips)} ${unit()} chips, this pack costs ${fmt(n)}. ${btn("getchips", "Get chips", { cls: "sm get-chips" })}` : "Pack money goes to the jackpot.";
+  const picker = `<div class="row" role="group" aria-label="Pack size" style="justify-content:center;margin-top:14px">${game.PACK_QUICK.map((q) => `<button class="chip ${n === q ? "on" : ""}" data-act="packamt" data-arg="${q}" aria-pressed="${n === q}">${fmt(q)}</button>`).join("")}</div>
+    <div class="row" style="justify-content:center;margin-top:10px"><label>Chips <input data-in="packAmt" value="${esc(S.packAmt)}" inputmode="numeric" class="field" aria-label="Pack size in chips" style="width:120px"></label><small>${fmt(game.PACK_MIN)} to ${fmt(game.PACK_MAX)}, in steps of ${game.PACK_STEP}</small></div>
+    ${amt.why ? `<p class="why" style="text-align:center;margin:8px 0 0">${amt.why}${amt.near.map((v) => ` ${btn("packamt", fmt(v), { arg: String(v), cls: "sm" })}`).join("")}</p>` : ""}`;
+  const price = n !== null ? `<p class="mute" style="text-align:center;margin:10px 0 0">You pay exactly <b>${fmt(n)}</b> ${unit()} chips for <b>one card</b>.</p>` : "";
+  return `<div class="head"><div><h1>Packs</h1><small>Each draw is random from MagicBlock VRF. More chips improve your chances, and never guarantee a card</small></div></div>
+  <div class="grid cols2 wide"><div class="panel" style="text-align:center">${stageHtml}${picker}${price}
+    <div class="row" style="justify-content:center;margin-top:14px">${btn("pack", n !== null ? `Open pack · ${fmt(n)} ${unit()} chips` : "Choose a pack size", { cls: "go big", off: !can })}</div>
     <div class="row" style="justify-content:center;margin-top:8px"><small>${hint}</small></div></div>
-    <div class="panel"><h2>True odds</h2><div class="list">${odds.map(([n, pct, r]) => `<div class="line"><b style="color:${RARITY_COLORS[r]};width:90px">${n}</b><div class="grow"><div class="meter"><i style="width:${pct * 1.6}%;background:${RARITY_COLORS[r]}"></i></div></div><b class="num">${pct}%</b></div>`).join("")}</div>
+    <div class="panel"><h2>Your chances${n !== null ? ` at ${fmt(n)} chips` : ""}</h2>
+    ${n === null ? `<p class="mute">Choose a valid pack size to see its chances.</p>` : quote?.err ? `<p class="why">Could not ask the program for the chances: ${esc(quote.err)}. The pack stays closed until it answers.</p>` : `<div class="list">${oddsRows(quote?.odds ?? null)}</div>
+    <p class="mute" style="margin:8px 0 0">${quote?.odds ? "These numbers were calculated by the program, not by this page. They are chances, not a promise: any pack can give a common card." : "Asking the program…"}</p>`}
     <p class="mute" style="margin-bottom:0">Each of the 8 tokens is equally likely. The card is decided only by the VRF result. The highlight on the opening screen always stops on the same schedule, so it never hints at what you won, and rare cards get no extra pause. There are no hidden near-misses.</p>
     ${S.pulls.length ? `<h3 style="margin-top:14px">Your pulls this session</h3><div class="cards">${S.pulls.slice(0, 6).map((d) => cardWith(d.card, { width: 74 })).join("")}</div>` : ""}</div></div>`;
+}
+
+/** Large packs ask once more, showing exactly what will be paid and the chances. */
+function packConfirmHtml() {
+  const n = packAmount().n;
+  const odds = n !== null ? S.quotes[n]?.odds ?? null : null;
+  if (n === null || !odds) return "";
+  return `<div class="modal-back" data-act="pack-cancel"><div class="modal" role="dialog" aria-label="Confirm pack" data-act="noop">
+    <div class="modal-head"><h2>Open a ${fmt(n)}-chip pack?</h2><button class="x" data-act="pack-cancel" aria-label="Close">&times;</button></div>
+    <div class="modal-body"><p>You pay exactly <b>${fmt(n)}</b> ${unit()} chips and get <b>one card</b>. Chances, from the program:</p>
+    <div class="list">${oddsRows(odds)}</div>
+    <p class="mute">Not a guarantee: you can still get a common card. Pack money goes to the jackpot and is not refunded.</p>
+    <div class="row" style="margin-top:12px">${btn("pack-go", `Pay ${fmt(n)} chips and open`, { cls: "go" })}<button class="btn" data-act="pack-cancel">Cancel</button></div></div></div></div>`;
 }
 
 function marketPage(s: Snapshot) {
@@ -562,7 +617,7 @@ function howPage() {
   return `<div class="head"><div><h1>How to play</h1><small>Lapo Cards runs on Solana devnet with test tokens that have no value</small></div></div>
   <div class="tiles">${step(1, "Connect and join", "Connect Phantom (or another Solana wallet) set to devnet, then press Enter the game. A small game wallet is made in your browser so battles need no popups.")}
     ${step(2, "Buy chips", "500 chips cost 0.05 SOL or 5 test USDT. The two chip balances never mix. Enter the floor to move onto the rollup.")}
-    ${step(3, "Open a pack", `${PACK_PRICE} chips for one random card from MagicBlock VRF. Odds: 60 Common, 25 Rare, 12 Epic, 3 Legendary.`)}
+    ${step(3, "Open a pack", `100 to 10,000 chips (steps of 100) for one random card from MagicBlock VRF. At 100 chips the chances are 60 Common, 25 Rare, 12 Epic, 3 Legendary; more chips improve them and never guarantee anything. The Packs page shows the exact chances the program calculates.`)}
     ${step(4, "Battle", "Open a table or challenge one. Pick a card and call the price up or down. After 60 seconds the better move wins the pot minus 5%, and both cards.")}</div>
   <div class="grid cols2 wide" style="margin-top:16px">
     <div class="panel"><h2>How a battle is scored</h2><p class="mute">Score = the real price move in your chosen direction (in basis points, 1 bp = 0.01%) + your card's rarity bonus. Common +0, Rare +1, Epic +3, Legendary +6 bp. Prices come from the MagicBlock oracle; the final price is read when the battle is settled, a moment after the timer. A MagicBlock crank settles the battle at the timer, so nobody can pick a better moment. The end price is the first oracle update after the timer (within 0.3 seconds), and if there is none both players get a refund.</p>
@@ -620,7 +675,7 @@ function render() {
     lowChips: joined && chipsOf(s!) < PACK_PRICE && r !== "cashier",
   }, `${statusHtml}${openNote(s, r)}${page}`);
   // Pop-ups live in their own layer, so a price tick behind them never restarts their animation.
-  const layer = (S.modal ? modalHtml() : "") + (S.activityOpen ? activityHtml() : "") + (S.flow && s?.player ? flowHtml(s) : "") + (S.result ? resultHtml(S.result) : "");
+  const layer = (S.modal ? modalHtml() : "") + (S.activityOpen ? activityHtml() : "") + (S.packConfirm ? packConfirmHtml() : "") + (S.flow && s?.player ? flowHtml(s) : "") + (S.result ? resultHtml(S.result) : "");
   if (layer !== lastLayer) { lastLayer = layer; $("layer").innerHTML = layer; }
   document.documentElement.classList.toggle("lock", !!layer);
   if (html === lastHtml) return;
@@ -798,14 +853,26 @@ const ACTIONS: Record<string, (arg: string) => void> = {
   faucet: () => act("Test USDT faucet", game.faucet, { rollup: false }),
   enter: () => act("Enter the floor", game.enterFloor, { rollup: false }),
   leave: () => act("Leave the floor (can take a minute)", game.leaveFloor),
+  packamt: (v) => { S.packAmt = v; },
+  "pack-cancel": () => { S.packConfirm = false; },
+  "pack-go": () => { S.packConfirm = false; ACTIONS.packnow(""); },
   pack: () => {
     if (S.busy || packOpen) return;
+    const n = packAmount().n;
+    if (n === null || !S.quotes[n]?.odds) return;
+    if (n >= PACK_CONFIRM_AT) { S.packConfirm = true; return; }
+    ACTIONS.packnow("");
+  },
+  packnow: () => {
+    if (S.busy || packOpen) return;
+    const amount = packAmount().n;
+    if (amount === null) return;
     const currency = S.currency;
     let drawn: Draw | null = null;
     sfx("shuffle");
     // The result promise starts the highlight at once and stops it only when the real card arrives.
     const result = (async () => {
-      const request = await game.requestPack(currency);
+      const request = await game.requestPack(currency, amount);
       try { drawn = await game.finishDraw(request, 30_000); }
       catch { throw new Error("The random result has not arrived yet, so no card is shown. Your pack is paid for and still pending: your card will appear in My Cards as soon as the VRF oracle answers. Nothing was lost."); }
       S.snap = await game.read().catch(() => S.snap);
@@ -813,7 +880,7 @@ const ACTIONS: Record<string, (arg: string) => void> = {
     })();
     packOpen = true;
     void playPack(result, {
-      canAgain: () => { const p = S.snap?.player; return !!p && S.snap!.where === "rollup" && p.chips[S.currency] >= PACK_PRICE && !p.packPending; },
+      canAgain: () => { const p = S.snap?.player; return !!p && S.snap!.where === "rollup" && p.chips[S.currency] >= amount && !p.packPending; },
       again: () => ACTIONS.pack(""),
     }).finally(() => { packOpen = false; render(); });
     act("Open pack", async () => { await result; S.pulls.unshift(drawn!); }, { done: () => `You drew ${drew(drawn!.card)}.` });
@@ -874,6 +941,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
   if (el.dataset?.in === "sellPrice") S.sellPrice = el.value;
+  if (el.dataset?.in === "packAmt") S.packAmt = el.value;
   if (el.dataset?.in === "withdrawTo") S.withdrawTo = el.value;
   render();
 });
@@ -897,6 +965,6 @@ void seat;
 // Escape closes the top pop-up, except while a transaction is running (the pack screen handles its own Escape).
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (S.flow) ACTIONS["flow-close"]?.(""); else if (S.modal) ACTIONS["close-modal"]?.(""); else if (S.activityOpen) ACTIONS["close-activity"]?.(""); else if (S.result) ACTIONS["close-result"]?.(""); else return;
+  if (S.flow) ACTIONS["flow-close"]?.(""); else if (S.modal) ACTIONS["close-modal"]?.(""); else if (S.packConfirm) ACTIONS["pack-cancel"]?.(""); else if (S.activityOpen) ACTIONS["close-activity"]?.(""); else if (S.result) ACTIONS["close-result"]?.(""); else return;
   render();
 });

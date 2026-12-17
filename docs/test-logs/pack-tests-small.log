@@ -1,0 +1,23 @@
+14:37:18 PASS program quote for 100 chips [60,25,12,3]
+14:37:18 PASS program quote for 500 chips [45,30,20,5]
+14:37:18 PASS program quote for 1000 chips [40.01,31.33,22.66,6]
+14:37:18 PASS program quote for 2000 chips [30,34,28,8]
+14:37:19 PASS program quote for 9900 chips [15.2,34.98,39.85,9.97]
+14:37:19 PASS program quote for 10000 chips [15,35,40,10]
+14:37:19 PASS program refuses to quote 0 {"InstructionError":[0,{"Custom":6003}]}
+14:37:20 PASS program refuses to quote 99 {"InstructionError":[0,{"Custom":6003}]}
+14:37:20 PASS program refuses to quote 101 {"InstructionError":[0,{"Custom":6003}]}
+14:37:20 PASS program refuses to quote 150 {"InstructionError":[0,{"Custom":6003}]}
+14:37:21 PASS program refuses to quote 10100 {"InstructionError":[0,{"Custom":6003}]}
+14:37:21 PASS program refuses to quote 20000 {"InstructionError":[0,{"Custom":6003}]}
+14:37:33 PASS open_pack refuses 0, nothing charged a pack costs 100 to 10,000 chips, in steps of 100
+14:37:35 PASS open_pack refuses 150, nothing charged a pack costs 100 to 10,000 chips, in steps of 100
+14:37:37 PASS open_pack refuses 10100, nothing charged a pack costs 100 to 10,000 chips, in steps of 100
+14:37:40 PASS open_pack refuses 99, nothing charged a pack costs 100 to 10,000 chips, in steps of 100
+14:37:43 PASS 100-chip pack: charged exactly 100, one card, jackpot +100 card token 1 rarity 2 sig 5LnmwdwKKjx1KbfS3edPnuT5sGK6XPGgpZzkohf3rmSDUhWk2uXZm9Lz7kL8FWi2Sxi1JAoFdSMRekKvyoQgPUeP
+14:37:45 PASS 500-chip pack: charged exactly 500, one card, jackpot +500 card token 5 rarity 0 sig MwTouHkRsozKTWjWDkhDsvjr6zxPazCdrgAc47QyiHhJ51LY4LmPDu245uZXZzZQNhwQYQtsJt1jihJghwxXvYn
+14:37:48 PASS 2000-chip pack: charged exactly 2000, one card, jackpot +2000 card token 5 rarity 0 sig 4FFoy4CZHEDxAvXjFmPzwG5cT1a3HuBxHawtJoXMYK1NP8cEmxseSx1WNbCmyt3D7Xfs3cD31gvdVpUYtA2Wkwj3
+14:37:50 FAIL three packs sent at once: only one is taken while it is pending a card pack is still being drawn
+14:37:52 PASS a pack bigger than my chips is refused not enough chips
+14:38:00 cashing out returned
+14:38:00 SOME FAILED 20/21

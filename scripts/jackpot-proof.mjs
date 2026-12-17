@@ -4,22 +4,24 @@
 // bonus between the creator's start and the challenger's start (a second or less apart); if that happens the streak breaks and a new attempt starts.
 // Usage: node --experimental-strip-types jackpot-proof.mjs
 import assert from "node:assert/strict";
-import { c, splitPot, USDT, BRONZE, onEr, player, table, house, wallets, fund, setup, packFor, openTable, challenge, scheduleSettle, wrapUp, log } from "./arena.mjs";
+import { c, splitPot, SOL, USDT, BRONZE, onEr, player, table, house, wallets, fund, setup, packFor, openTable, challenge, scheduleSettle, wrapUp, log } from "./arena.mjs";
 
 const LOSERS = 8;
+// CUR=sol runs it on the SOL chips and jackpot instead of test USDT
+const CUR = process.env.CUR === "sol" ? SOL : USDT;
 const RARITY = ["Common", "Rare", "Epic", "Legendary"];
 
 async function attempt(n) {
   log(`attempt ${n}`);
   const [w, ...ls] = wallets(1 + LOSERS);
   try {
-    await fund([w, ...ls], 0.07);
-    await Promise.all([w, ...ls].map((k, i) => setup(k, { currency: USDT, chips: i === 0 ? 1800 : 1400 })));
+    await fund([w, ...ls], CUR === SOL ? 0.16 : 0.07);
+    await Promise.all([w, ...ls].map((k, i) => setup(k, { currency: CUR, chips: i === 0 ? 1800 : 1400 })));
     log("  wallets ready");
     // The winner opens packs until it holds an Epic or better.
     let X = null, bonusRarity = 0;
     for (let i = 0; i < 14 && X === null; i++) {
-      const { card } = await packFor(w, USDT);
+      const { card } = await packFor(w, CUR);
       if (card.rarity >= 2) { X = card.token; bonusRarity = card.rarity; }
     }
     if (X === null) { log("  winner found no Epic in 14 packs: new attempt"); return false; }
@@ -31,7 +33,7 @@ async function attempt(n) {
         const p = await player(l);
         const idx = p.cards.slice(0, p.cardCount).findIndex((x) => x.token === X && x.rarity < bonusRarity);
         if (idx >= 0) { ready.push({ l, idx }); return; }
-        await packFor(l, USDT);
+        await packFor(l, CUR);
       }
       const p = await player(l);
       const idx = p.cards.slice(0, p.cardCount).findIndex((x) => x.token === X && x.rarity < bonusRarity);
@@ -42,9 +44,9 @@ async function attempt(n) {
     const wins = [];
     for (let i = 0; i < 5; i++) {
       const { l, idx } = ready[i];
-      const jBefore = (await house()).jackpot[USDT].toNumber();
+      const jBefore = (await house()).jackpot[CUR].toNumber();
       const wBefore = await player(w);
-      await openTable(l, USDT, BRONZE, idx, true);
+      await openTable(l, CUR, BRONZE, idx, true);
       const wp = await player(w);
       const wIdx = wp.cards.slice(0, wp.cardCount).findIndex((x) => x.token === X && x.rarity === bonusRarity);
       await challenge(w, l, wIdx, true, X, X);
@@ -52,9 +54,9 @@ async function attempt(n) {
       try { await scheduleSettle(l, w); } catch (e) { crank = "schedule failed: " + e.message.slice(0, 60); }
       const t0 = Date.now();
       await c.until("battle settled", async () => (await table(l)).status.empty !== undefined, 150_000);
-      const wAfter = await player(w), jAfter = (await house()).jackpot[USDT].toNumber();
+      const wAfter = await player(w), jAfter = (await house()).jackpot[CUR].toNumber();
       log(`  battle ${i + 1}/5 (crank ${crank}, ${Math.round((Date.now() - t0) / 1000)} s): streak ${wBefore.streak} -> ${wAfter.streak}, wins ${wAfter.wins}, jackpot ${jBefore} -> ${jAfter}`);
-      wins.push({ streak: wAfter.streak, jBefore, jAfter, gain: wAfter.chips[USDT].toNumber() - wBefore.chips[USDT].toNumber() });
+      wins.push({ streak: wAfter.streak, jBefore, jAfter, gain: wAfter.chips[CUR].toNumber() - wBefore.chips[CUR].toNumber() });
       if (wAfter.wins !== wBefore.wins + 1) { log("  streak broken (price drifted more than the bonus): new attempt"); return false; }
     }
     const last = wins[4], sp = splitPot(50);

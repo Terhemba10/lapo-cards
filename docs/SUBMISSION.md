@@ -17,7 +17,7 @@ Players collect token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP) in four 
 ## How MagicBlock is used
 
 - **Ephemeral Rollups:** player, table, house and market-listing accounts are delegated to the rollup (`devnet-as.magicblock.app`) so tables, challenges, settlement and the market run quickly and free of fees; leaving the floor commits and undelegates back to devnet for buying and cashing out chips.
-- **VRF:** every card pack is drawn from VRF randomness (`open_pack` and `pack_callback`), with true published odds of 60 / 25 / 12 / 3 % and an unbiased roll.
+- **VRF:** every card pack is drawn from VRF randomness (`open_pack` and `pack_callback`), in sizes from 100 to 10,000 chips. A 100-chip pack has 60 / 25 / 12 / 3 % chances; bigger packs improve them (legendary capped at 10 %) and never guarantee anything. The program calculates the chances, and the roll is unbiased.
 - **Crank (Hydra):** each battle schedules a MagicBlock crank that settles it at the end slot, so the winner does not depend on who presses settle, and it works with both browsers closed.
 - **VRF for the Bot:** the Bot opponent, a key-less program-derived player, takes its card and its up or down call from VRF randomness after the human has locked in.
 - **Live oracle prices on the rollup:** the start price is read at challenge and the end price at settlement, from the rollup's price feed accounts, with feed and staleness checks.

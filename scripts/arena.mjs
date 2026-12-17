@@ -50,9 +50,9 @@ export async function setup(k, { currency = SOL, chips = 300 } = {}) {
   await c.until("accounts on the rollup", async () => (await c.er.getAccountInfo(p)) && (await c.er.getAccountInfo(t)), 90_000);
 }
 
-export async function packFor(k, currency = SOL, seed = Math.floor(Math.random() * 250)) {
+export async function packFor(k, currency = SOL, seed = Math.floor(Math.random() * 250), amount = 100) {
   const before = (await player(k)).cardCount;
-  const sig = await onEr(k).methods.openPack(currency, seed).accountsPartial({
+  const sig = await onEr(k).methods.openPack(currency, seed, new c.BN(amount)).accountsPartial({
     payer: k.publicKey, player: c.pda.player(k.publicKey), house: c.pda.house(), oracleQueue: c.VRF_QUEUE,
   }).rpc();
   const p = await c.until("VRF callback", async () => { const p = await player(k); return !p.packPending && p; }, 90_000);

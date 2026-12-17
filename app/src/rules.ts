@@ -4,6 +4,11 @@ export const RARITY_BONUS = [0n, 10_000n, 30_000n, 60_000n]; // 1e-8 price chang
 export const STAKES = [50, 200, 1000];
 export const TIERS = ["Bronze", "Silver", "Gold"];
 export const PACK_PRICE = 100;
+/** A pack costs any multiple of 100 chips from 100 to 10,000. The program refuses everything else. */
+export const PACK_MIN = 100, PACK_MAX = 10_000, PACK_STEP = 100;
+export const PACK_QUICK = [100, 500, 2_000, 10_000];
+/** From this many chips the page asks you to confirm before opening. */
+export const PACK_CONFIRM_AT = 1_000;
 export const RAKE_BPS = 500;
 export const JACKPOT_SHARE_BPS = 8000;
 export const JACKPOT_STREAK = 5;

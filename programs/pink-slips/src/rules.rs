@@ -84,20 +84,70 @@ pub const TOKENS: [u32; 8] = [1, 2, 6, 9, 13, 10, 4, 92];
 /// Score bonus per rarity, in 1e-8 price change (10_000 = 1 basis point).
 pub const RARITY_BONUS: [i64; 4] = [0, 10_000, 30_000, 60_000];
 
-/// A uniform value below 200, so that `% 100` in `roll_card` is exact. A single
-/// byte taken mod 100 would favour 0..=55 and skew the odds players are shown.
-pub fn unbiased_roll(bytes: &[u8]) -> u8 {
-    // All 31 bytes being 200 or more has a probability of about 4e-21.
-    bytes.iter().copied().find(|b| *b < 200).unwrap_or(0)
+/// Pack sizes: 100 to 10,000 chips in steps of 100. A pack in flight is stored as amount / 100 (1 to 100) in the
+/// player's old `pack_pending` byte. 0 is "no pack" and 1 is exactly what the old `true` meant: a 100-chip pack.
+pub const PACK_STEP: u64 = 100;
+pub const PACK_MAX: u64 = 10_000;
+/// The most chance a legendary can ever have, in basis points (10 %).
+pub const LEGENDARY_CAP_BPS: i64 = 1_000;
+
+/// Odds at the anchor sizes, in basis points of 10,000: common, rare, epic, legendary.
+const ANCHORS: [(u64, [i64; 4]); 4] = [
+    (100, [6_000, 2_500, 1_200, 300]),
+    (500, [4_500, 3_000, 2_000, 500]),
+    (2_000, [3_000, 3_400, 2_800, 800]),
+    (10_000, [1_500, 3_500, 4_000, 1_000]),
+];
+
+/// Whether `amount` is a pack size the program sells.
+pub fn valid_pack(amount: u64) -> bool {
+    (PACK_STEP..=PACK_MAX).contains(&amount) && amount % PACK_STEP == 0
 }
 
-/// (token index, rarity) from two independent random values.
-pub fn roll_card(token_roll: u8, rarity_roll: u8) -> (u8, u8) {
-    let rarity = match rarity_roll % 100 {
-        0..=59 => 0,  // 60% common
-        60..=84 => 1, // 25% rare
-        85..=96 => 2, // 12% epic
-        _ => 3,       // 3% legendary
+/// Chances in basis points [common, rare, epic, legendary] for a pack of `amount` chips: a straight line between the
+/// nearest two anchors, whole numbers only, always adding to 10,000 and never giving a legendary above the cap.
+pub fn pack_odds(amount: u64) -> [u16; 4] {
+    let a = amount.clamp(PACK_STEP, PACK_MAX);
+    let mut at = [0i64; 4];
+    for w in ANCHORS.windows(2) {
+        let ((x0, p), (x1, q)) = (w[0], w[1]);
+        if a >= x0 && a <= x1 {
+            for i in 0..4 {
+                at[i] = p[i] + (q[i] - p[i]) * (a - x0) as i64 / (x1 - x0) as i64;
+            }
+            break;
+        }
+    }
+    let legendary = at[3].min(LEGENDARY_CAP_BPS);
+    let (rare, epic) = (at[1], at[2]);
+    let common = 10_000 - rare - epic - legendary;
+    [common as u16, rare as u16, epic as u16, legendary as u16]
+}
+
+/// A uniform value below 10,000 from the random bytes: two bytes at a time, skipping values of 60,000 and over
+/// so that `% 10_000` is exact and the odds shown are the odds drawn.
+pub fn unbiased_roll(bytes: &[u8]) -> u16 {
+    // Every one of the 15 pairs being 60,000 or more has a probability of about 1e-17.
+    bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .find(|v| *v < 60_000)
+        .map(|v| v % 10_000)
+        .unwrap_or(0)
+}
+
+/// (token index, rarity) from two independent random values, for a pack of `code * 100` chips.
+pub fn roll_card(token_roll: u8, rarity_roll: u16, code: u8) -> (u8, u8) {
+    let [common, rare, epic, _] = pack_odds(code as u64 * PACK_STEP);
+    let r = rarity_roll % 10_000;
+    let rarity = if r < common {
+        0
+    } else if r < common + rare {
+        1
+    } else if r < common + rare + epic {
+        2
+    } else {
+        3
     };
     (token_roll % TOKENS.len() as u8, rarity)
 }
@@ -137,27 +187,66 @@ mod tests {
         }
     }
 
-    #[test]
-    fn rarity_odds_match_what_players_are_told() {
+    /// Counts every one of the 10,000 possible rolls.
+    fn counts(code: u8) -> [u32; 4] {
         let mut n = [0u32; 4];
-        for r in 0..100u8 {
-            n[roll_card(0, r).1 as usize] += 1;
+        for r in 0..10_000u16 {
+            n[roll_card(0, r, code).1 as usize] += 1;
         }
-        assert_eq!(n, [60, 25, 12, 3]);
+        n
     }
 
     #[test]
-    fn a_random_byte_gives_exactly_the_shown_odds() {
-        let mut n = [0u32; 4];
-        for byte in 0..=255u8 {
-            // Bytes of 200 and over are skipped in favour of the next one.
-            if byte < 200 {
-                n[roll_card(0, unbiased_roll(&[byte])).1 as usize] += 1;
-            } else {
-                assert_eq!(unbiased_roll(&[byte, 7]), 7);
-            }
+    fn a_100_chip_pack_keeps_todays_odds() {
+        assert_eq!(pack_odds(100), [6_000, 2_500, 1_200, 300]);
+        assert_eq!(counts(1), [6_000, 2_500, 1_200, 300]);
+    }
+
+    #[test]
+    fn quick_amounts_give_the_approved_odds() {
+        assert_eq!(pack_odds(500), [4_500, 3_000, 2_000, 500]);
+        assert_eq!(pack_odds(2_000), [3_000, 3_400, 2_800, 800]);
+        assert_eq!(pack_odds(10_000), [1_500, 3_500, 4_000, 1_000]);
+        assert_eq!(pack_odds(1_000), [4_001, 3_133, 2_266, 600]);
+    }
+
+    #[test]
+    fn every_size_adds_to_100_percent_and_legendary_never_passes_the_cap() {
+        let mut last = pack_odds(100);
+        for amount in (100..=10_000).step_by(100) {
+            let o = pack_odds(amount);
+            assert_eq!(o.iter().map(|x| *x as u32).sum::<u32>(), 10_000, "{amount}");
+            assert!(o[3] as i64 <= LEGENDARY_CAP_BPS, "{amount}");
+            // more chips never make a common more likely, or a legendary less likely
+            assert!(o[0] <= last[0] && o[3] >= last[3], "{amount}");
+            let n = counts((amount / 100) as u8);
+            assert_eq!(n, [o[0] as u32, o[1] as u32, o[2] as u32, o[3] as u32], "{amount}");
+            last = o;
         }
-        assert_eq!(n, [120, 50, 24, 6]); // 60 / 25 / 12 / 3 %
+    }
+
+    #[test]
+    fn a_random_value_gives_exactly_the_shown_odds() {
+        // 60,000 possible values, 6 of each result of the roll: every outcome is hit evenly
+        let mut hits = [0u32; 10_000];
+        for v in 0..60_000u16 {
+            hits[unbiased_roll(&v.to_le_bytes()) as usize] += 1;
+        }
+        assert!(hits.iter().all(|h| *h == 6));
+        // a value of 60,000 or more is skipped in favour of the next pair
+        let mut skip = 60_000u16.to_le_bytes().to_vec();
+        skip.extend_from_slice(&1234u16.to_le_bytes());
+        assert_eq!(unbiased_roll(&skip), 1234);
+    }
+
+    #[test]
+    fn only_steps_of_100_from_100_to_10000_are_sold() {
+        for bad in [0, 50, 99, 101, 150, 9_950, 10_100, 20_000, u64::MAX] {
+            assert!(!valid_pack(bad), "{bad}");
+        }
+        for ok in [100, 200, 500, 2_000, 9_900, 10_000] {
+            assert!(valid_pack(ok), "{ok}");
+        }
     }
 
     #[test]

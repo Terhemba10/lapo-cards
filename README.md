@@ -10,7 +10,17 @@
 
 Eight token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP), each in four rarities with a score bonus: Common +0, Rare +1, Epic +3, Legendary +6 basis points.
 
-1. **Packs.** 100 chips buys one random card, drawn with MagicBlock VRF. True odds: Common 60 %, Rare 25 %, Epic 12 %, Legendary 3 %, and each token is equally likely. There are no fake near-misses.
+1. **Packs.** You pick the size: any amount from 100 to 10,000 chips in steps of 100 (quick buttons for 100, 500, 2,000 and 10,000). One pack gives one card, drawn with MagicBlock VRF, and each token is equally likely. A bigger pack improves the *chances* of Rare, Epic and Legendary and never guarantees them. A 100-chip pack keeps the original chances. The program calculates the chances (`pack_odds` in `rules.rs`); the page asks it with `quote_pack` and shows what it answers, so the website keeps no table of its own. Amounts are never rounded: 0, 150, 10,100 and anything else off the steps is refused by the program (`BadPackSize`) and by the page, and you are charged exactly the amount you typed. From 1,000 chips the page asks you to confirm, showing the price and the chances. There are no fake near-misses.
+
+   | Chips | Common | Rare | Epic | Legendary |
+   |---|---|---|---|---|
+   | 100 | 60 % | 25 % | 12 % | 3 % |
+   | 500 | 45 % | 30 % | 20 % | 5 % |
+   | 1,000 | 40.01 % | 31.33 % | 22.66 % | 6 % |
+   | 2,000 | 30 % | 34 % | 28 % | 8 % |
+   | 10,000 | 15 % | 35 % | 40 % | **10 % (cap)** |
+
+   Sizes in between lie on a straight line between the two nearest rows (whole basis points), so every size adds to exactly 100 % and legendary never passes 10 %. Bigger packs are worse value per chip: 10,000 chips buys one card, while 100 small packs would give about three legendaries. Pack money goes to the jackpot. A pack in flight is stored in the player's old `pack_pending` byte as the price divided by 100, so accounts and pending packs from before the change keep working (an old pending pack, stored as 1, is a 100-chip pack).
 2. **Tables.** A player stakes chips (Bronze 50, Silver 200, Gold 1,000) and one card, and calls a token's price up or down. Another player challenges with a card of their own and their own call.
 3. **Battle.** A battle lasts 6,000 rollup slots (about 60 seconds). Each side's score is `(price change in their called direction, in basis points) + card bonus`. The better score wins the pot minus 5 % **and keeps both cards**. Equal scores return stakes and cards. A MagicBlock crank settles the battle at the timer, so the winner does not depend on who presses settle or when. If no fair end price exists, both sides are refunded.
 4. **Jackpot.** 80 % of every 5 % fee (and all pack money) feeds a jackpot per currency. Win five battles in a row and you take it.
@@ -23,7 +33,7 @@ Eight token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP), each in four rari
 | Feature | Where | What it does |
 |---|---|---|
 | **Ephemeral Rollup** (`ephemeral-rollups-sdk` 0.18.2) | `delegate_player`, `delegate_table`, `delegate_house`, `delegate_listing`, `leave_floor` | A player's account, their table, the house and market listings are delegated to the rollup (`https://devnet-as.magicblock.app`). Opening tables, challenging, settling, packs and the market run there with no wallet popups and no fees. Leaving the floor commits and undelegates them back to devnet, where chips are bought and cashed out. |
-| **VRF** | `open_pack` / `pack_callback` | The pack asks the VRF queue for randomness; the callback picks the token and rarity from the random bytes without modulo bias (`unbiased_roll`). The app links both the request and the callback so a draw can be checked. |
+| **VRF** | `open_pack` / `pack_callback` | The pack asks the VRF queue for randomness; the callback picks the token and rarity from the random bytes without modulo bias (`unbiased_roll`: two bytes at a time, values of 60,000 and over skipped), using the chances of the size that was paid for. The app links both the request and the callback so a draw can be checked. |
 | **Live price oracle** (Pyth Lazer feeds on the rollup) | `challenge`, `settle`, `crank_settle` | The start price is read when a player challenges. The end price is the first oracle update whose slot falls in the 30 slots (about 0.3 s) after the battle's end slot. Feed accounts are checked against the table. If either feed has no update in that window, the battle is refunded. |
 | **Scheduled crank** (Hydra, `ephemeral-rollups-sdk` feature `crank`) | `schedule_settle` | Right after a challenge, either browser sends `schedule_settle`. It asks MagicBlock's crank to call `crank_settle` from the end slot, every 3 slots, up to 13 times, paid from a small program-owned fuel account. It is a separate step because a failing crank call cannot be caught on Solana, so it would take the challenge with it; if scheduling fails, the challenge still stands and the battle is refunded. |
 
@@ -38,7 +48,7 @@ Battles need dozens of quick moves, so the app keeps a small **game wallet** (a 
 ```
 programs/pink-slips/   Anchor program (lib.rs, rules.rs), Anchor 1.0.2
 app/                   Vite + TypeScript web app (dark theme, hash-routed single page)
-  src/app.ts           pages, battle screen, packs, market, cashier
+  src/app.ts           pages, battle screen, packs, market, cashier; Recent activity lives in the left menu (shell.ts)
   src/game.ts          reads and sends transactions
   src/rules.ts         the game maths, mirrored from rules.rs
   src/card.ts, art.ts  original card art (SVG, no images downloaded)
