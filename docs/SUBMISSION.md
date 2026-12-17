@@ -33,10 +33,11 @@ Players collect token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP) in four 
 | Pack sizes upgrade transaction | https://explorer.solana.com/tx/5iuyh3xRgG3KbPCrdwxEz3suqRTFVHVfecTscm6Z6Z15u8jddXz4eTK2iiWtVJRxXn2nkfkEdYnVR6V3BuZaExrQ?cluster=devnet |
 | Test results with signatures | `docs/TEST-RESULTS.md` |
 | Source code (MIT) | https://github.com/Terhemba10/lapo-cards |
-| Demo video | **Not rendered yet.** Script v3 is in `docs/VIDEO-SCRIPT.md`, waiting for your approval. |
+| Demo video | VIDEO LINK: _______________ (2:30; script in `docs/VIDEO-SCRIPT.md`) |
 
 ## Notes for judges
 
 - Devnet only. Test SOL and a test USDT with no value. Practice mode is simulated and labelled so.
 - Known limits are listed in the README (the settle-timing gap is smaller, not gone; jackpot farming with two wallets; the Bot can be drained by many wallets, and others).
-- The real-wallet (Phantom) path has been tested only with a simulated wallet so far; a hands-on Phantom test with the project owner is planned before submission.
+- Phantom was used by the project owner on devnet with two accounts to send SOL to their game wallets. Withdrawing SOL back to Phantom has not been verified on devnet yet, so it is not claimed.
+- In the demo video, clips tagged LIVE were recorded on the live site; clips tagged PAST are explorer pages of earlier transactions.
