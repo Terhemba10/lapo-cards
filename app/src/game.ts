@@ -187,23 +187,26 @@ export async function leaveFloor(): Promise<string> {
 
 export interface Draw { card: Card; request: string; callback: string | null }
 
-export async function openPack(currency: number): Promise<Draw> {
+/** Pays for a pack and asks the VRF oracle for a random card. The card arrives later: see `finishDraw`. */
+export async function requestPack(currency: number): Promise<string> {
   const house = pda.house();
   const seed = crypto.getRandomValues(new Uint8Array(1))[0];
-  const request = await send(er, [await ix(onEr.methods.openPack(currency, seed).accountsPartial({
+  return send(er, [await ix(onEr.methods.openPack(currency, seed).accountsPartial({
     payer: owner, player, house, oracleQueue: VRF_QUEUE,
   }))], me);
-  return finishDraw(request);
 }
 
+/** Devnet SOL balance of any address, for showing the connected wallet next to the game wallet. */
+export const balanceOf = (address: string) => base.getBalance(new PublicKey(address));
+
 /** Waits for the VRF oracle to call back. */
-export async function finishDraw(request: string): Promise<Draw> {
+export async function finishDraw(request: string, timeoutMs = 60_000): Promise<Draw> {
   let drawn: PlayerState | null = null;
   await waitFor(async () => {
     const p = decodePlayer(await onEr.account.player.fetch(player));
     if (!p.packPending) drawn = p;
     return drawn !== null;
-  });
+  }, timeoutMs);
   // The oracle's callback is the newest successful transaction on the player.
   const recent = await er.getSignaturesForAddress(player, { limit: 5 });
   const callback = recent.find((s) => s.signature !== request && !s.err)?.signature ?? null;

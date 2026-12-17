@@ -69,6 +69,17 @@ export const challenge = (k, creator, card, up, tokenA, tokenB) =>
     feedA: c.feed(tokenA), feedB: c.feed(tokenB),
   }).rpc();
 
+/** Schedules MagicBlock's crank for a live battle. Separate from challenge on purpose, see schedule_settle in the program. */
+export async function scheduleSettle(creator, payer) {
+  const t = await table(creator);
+  const seed = c.crankSeed(t.creator, c.endSlotOf(t.endsAt));
+  return onEr(payer).methods.scheduleSettle().accountsPartial({
+    payer: payer.publicKey, fuel: c.pda.fuel(), table: c.pda.table(creator.publicKey), playerA: c.pda.player(t.creator),
+    playerB: c.pda.player(t.challenger), house: c.pda.house(), feedA: c.feed(t.cardA.token), feedB: c.feed(t.cardB.token),
+    crank: c.crankPda(seed), vault: c.HYDRA_VAULT, magicProgram: c.MAGIC, hydraProgram: c.HYDRA,
+  }).rpc();
+}
+
 export async function settle(creator, payer) {
   const t = await table(creator);
   return onEr(payer).methods.settle().accountsPartial({
@@ -87,7 +98,7 @@ export async function price(token) {
 export const view = (t) => ({
   creator: t.creator.toBase58(), challenger: t.challenger.toBase58(), stake: t.stake.toNumber(), currency: t.currency,
   cardA: { token: t.cardA.token, rarity: t.cardA.rarity }, cardB: { token: t.cardB.token, rarity: t.cardB.rarity },
-  upA: t.upA, upB: t.upB, startA: BigInt(t.startA.toString()), startB: BigInt(t.startB.toString()), endsAt: t.endsAt.toNumber(),
+  upA: t.upA, upB: t.upB, startA: BigInt(t.startA.toString()), startB: BigInt(t.startB.toString()), endSlot: c.endSlotOf(t.endsAt), endsAtRaw: t.endsAt.toString(),
 });
 
 /** both scores with the app's own maths, given the table view and the current oracle prices */

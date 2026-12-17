@@ -228,3 +228,35 @@ export function tickWatcher(secondsLeft: number | null) {
   lastTick = secondsLeft;
   sfx(secondsLeft <= 3 ? "tickLast" : "tick");
 }
+
+/** One tick of the pack-reveal highlight. `step` 0 to 1 raises the pitch a little as the highlight speeds up or slows down. */
+export function tickAt(pitch: number) {
+  if (!ctx || ctx.state !== "running" || !prefs.fx) return;
+  tone(ctx, fxBus, ctx.currentTime + 0.005, 700 + pitch * 500, 0.05, { type: "square", peak: 0.05 });
+}
+
+let drone: { stop: () => void } | null = null;
+/** A low rising hum while the pack reveal is waiting for the random result. Follows the Effects switch. */
+export function suspense(on: boolean) {
+  if (!on) { drone?.stop(); drone = null; return; }
+  if (drone || !ctx || ctx.state !== "running" || !prefs.fx) return;
+  const c = ctx, t = c.currentTime;
+  const osc = c.createOscillator(), osc2 = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain();
+  osc.type = "sawtooth"; osc2.type = "sine";
+  osc.frequency.setValueAtTime(82, t); osc.frequency.exponentialRampToValueAtTime(165, t + 5);
+  osc2.frequency.setValueAtTime(123, t); osc2.frequency.exponentialRampToValueAtTime(247, t + 5);
+  lp.type = "lowpass"; lp.frequency.value = 500;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.045, t + 1.2);
+  osc.connect(lp); osc2.connect(lp); lp.connect(g).connect(fxBus);
+  osc.start(t); osc2.start(t);
+  const timer = window.setTimeout(() => drone?.stop(), 9000);
+  drone = {
+    stop() {
+      clearTimeout(timer);
+      const n = c.currentTime;
+      g.gain.cancelScheduledValues(n); g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), n); g.gain.exponentialRampToValueAtTime(0.0001, n + 0.12);
+      osc.stop(n + 0.2); osc2.stop(n + 0.2);
+      drone = null;
+    },
+  };
+}

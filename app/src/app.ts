@@ -1,4 +1,5 @@
-import { unlock, sfx, revealSound, setBattle, tickWatcher, getPrefs, setPref } from "./audio";
+import { unlock, sfx, setBattle, tickWatcher, getPrefs, setPref } from "./audio";
+import { playPack } from "./packfx";
 import "./polyfill";
 import "./theme.css";
 import { installArt, TOKEN_INFO } from "./art";
@@ -39,6 +40,12 @@ const S = {
   withdrawTo: "",
   packStage: "idle" as "idle" | "opening" | "reveal",
   soundOpen: false,
+  /** The guided "Get chips" / cash-out flow, or null when closed. */
+  flow: null as null | { goal: "buy" | "cashout"; bought: boolean; cashed: boolean },
+  phantomSol: null as number | null,
+  /** When the player last saw an opponent join, for the short "opponent joined" moment. */
+  joinedAt: 0,
+  seenBattles: new Set<string>(),
   /** Crank state per battle: "ok" or "failed". */
   cranks: new Map<string, "ok" | "failed">(),
   draw: null as Draw | null,
@@ -46,6 +53,7 @@ const S = {
   result: null as Result | null,
   series: null as null | { key: string; a: [number, number][]; b: [number, number][] },
 };
+let packOpen = false;
 let lastBattle: { t: TableState; prices: (bigint | null)[]; mine: boolean } | null = null;
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -137,7 +145,7 @@ function setupPanel(s: Snapshot) {
   if (!joined) {
     next = !funded && !wallet ? btn("connect", "Connect wallet", { cls: "go big" })
       : btn("enter-game", "Enter the game", { cls: "go big" });
-  } else if (chips < PACK_PRICE && !onFloor) next = btn("buy", `Buy ${S.buy} ${unit()} chips`, { cls: "go big" });
+  } else if (chips < PACK_PRICE && !onFloor) next = btn("getchips", "Get chips", { cls: "go big" });
   else if (!onFloor) next = btn("enter", "Enter the floor", { cls: "go big" });
   return `<section class="panel setup"><h2>Get ready to play</h2>
     <ol class="steps">
@@ -218,9 +226,10 @@ function battleHtml(s: Snapshot, t: TableState) {
   const [mineSeries, theirSeries] = series ? (mine ? [series.a, series.b] : [series.b, series.a]) : [[], []] as [number, number][][];
   const view = series ? chartSvg({ ...series, a: mineSeries, b: theirSeries }, game.endsAtSec(t)) : "";
   return `<section class="arena">
+    ${Date.now() - S.joinedAt < 4000 ? `<p class="joined-banner" role="status">${mine ? "Opponent joined" : "You joined the table"}</p>` : ""}
     <div class="bar"><span class="live">${late ? "Expired" : left > 0 ? "Live battle" : "Settling"}</span>
-      <span class="mute">${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} table · ${fmt(t.stake)} ${u} chips each · prices from the MagicBlock oracle</span></div>
-    <div class="faceoff">
+      <span class="mute">${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} table · ${fmt(t.stake)} ${u} chips each · opened by ${mine ? "you" : esc(short(t.creator.toBase58()))}, ${mine ? esc(short(t.challenger.toBase58())) : "you"} joined · prices from the MagicBlock oracle</span></div>
+    <div class="faceoff${Date.now() - S.joinedAt < 4000 ? " intro" : ""}">
       ${fighter("l", "You", me.card, me.up, me.start, me.r, me.r?.now ?? null)}
       <div class="centre">
         <div class="ring"><svg viewBox="0 0 132 132"><circle cx="66" cy="66" r="56" fill="none" stroke="#252d57" stroke-width="10"/>
@@ -257,13 +266,16 @@ function playPage(s: Snapshot) {
   const stake = STAKES[S.tier];
   const sp = splitPot(stake);
   const waitingBox = waiting && s.myTable
-    ? `<div class="panel" style="margin-bottom:14px"><div class="row"><div class="mini-card">${cardWith(s.myTable.cardA, { width: 90 })}</div><div class="grow"><h3>Your table is open</h3>
-      <p class="mute" style="margin:2px 0 10px">${esc(TIERS[STAKES.indexOf(s.myTable.stake)])} · ${fmt(s.myTable.stake)} chips · you call ${s.myTable.upA ? "▲ up" : "▼ down"}. Waiting for a challenger.</p>${btn("close", "Cancel my table")}</div></div></div>` : "";
+    ? `<div class="panel" style="margin-bottom:14px"><h3 style="margin-top:0">You opened this table</h3><div class="seat-row">
+      <div class="seat"><div class="mini-card" style="display:flex;justify-content:center">${cardWith(s.myTable.cardA, { width: 100 })}</div><b>You</b><small>${esc(TIERS[STAKES.indexOf(s.myTable.stake)])} · ${fmt(s.myTable.stake)} chips · ${s.myTable.upA ? "▲ up" : "▼ down"}</small></div>
+      <div class="vs">VS</div>
+      <div class="seat empty"><div class="ghost-card" aria-hidden="true">?</div><b>Waiting for an opponent…</b><small>Anyone can take this seat</small></div></div>
+      <div class="row" style="justify-content:center;margin-top:12px">${btn("close", "Cancel my table")}</div></div>` : "";
   const open = s.openTables.map((t) => {
     const need = p.chips[t.currency] < t.stake;
     const label = !card ? "Pick a card first" : need ? `Need ${fmt(t.stake)} ${t.currency === 0 ? "SOL" : "USDT"} chips` : `Challenge ${TOKEN_INFO[card.token].ticker} ${S.up ? "▲" : "▼"}`;
     return `<div class="line"><div class="mini-card">${cardWith(t.cardA, { width: 72 })}</div>
-      <div class="grow"><b>${TIERS[STAKES.indexOf(t.stake)] ?? ""} · ${fmt(t.stake)} ${t.currency === 0 ? "SOL" : "USDT"} chips</b><br><small>${esc(short(t.creator.toBase58()))} calls ${t.upA ? "▲ up" : "▼ down"}</small></div>
+      <div class="grow"><b>${TIERS[STAKES.indexOf(t.stake)] ?? ""} · ${fmt(t.stake)} ${t.currency === 0 ? "SOL" : "USDT"} chips</b><br><small>Opened by ${esc(short(t.creator.toBase58()))} · calls ${t.upA ? "▲ up" : "▼ down"}</small></div>
       ${btn("challenge", label, { arg: t.address, cls: "go sm", off: !card || need })}</div>`;
   }).join("") || `<p class="mute">No open tables right now. Open one, or use a second browser.</p>`;
   const builder = `<div class="panel"><h2>Take a seat</h2>
@@ -271,7 +283,7 @@ function playPage(s: Snapshot) {
     <div class="grid cols2" style="margin-top:12px"><div><small>2. Table</small><div class="row" style="margin-top:6px">${TIERS.map((n, i) => `<button class="chip ${i === S.tier ? "on" : ""}" data-act="tier" data-arg="${i}">${n} · ${fmt(STAKES[i])}</button>`).join("")}</div></div>
     <div><small>3. Your call</small><div class="row" style="margin-top:6px"><button class="chip ${S.up ? "on" : ""}" data-act="dir" data-arg="up">▲ Price goes up</button><button class="chip ${S.up ? "" : "on"}" data-act="dir" data-arg="down">▼ Price goes down</button></div></div></div>
     <div class="row" style="margin-top:14px">${waiting ? btn("close", "Cancel my open table") : btn("open", "Open a table", { cls: "go", off: seated || !card || chips < stake })}
-      <small>${fmt(stake)} ${unit()} chips each · winner gets <b>${fmt(sp.payout)}</b> and both cards · 5% fee, 80% of it to the jackpot${!waiting && card && chips < stake ? ` · <span class="down">you have ${fmt(chips)}</span>` : ""}</small></div></div>`;
+      <small>${fmt(stake)} ${unit()} chips each · winner gets <b>${fmt(sp.payout)}</b> and both cards · 5% fee, 80% of it to the jackpot${!waiting && card && chips < stake ? ` · <span class="down">you have ${fmt(chips)}</span> ${btn("getchips", "Get chips", { cls: "sm get-chips" })}` : ""}</small></div></div>`;
   return `${live}${waitingBox}<div class="grid cols2 wide">${builder}<div class="panel"><h2>Open tables</h2><div class="list">${open}</div></div></div>`;
 }
 
@@ -308,20 +320,16 @@ function packsPage(s: Snapshot) {
   const chips = s.player.chips[S.currency];
   const can = s.where === "rollup" && chips >= PACK_PRICE && !s.player.packPending;
   const odds = [["Common", 60, 0], ["Rare", 25, 1], ["Epic", 12, 2], ["Legendary", 3, 3]] as const;
-  const stage = S.packStage;
-  const stageHtml = stage === "opening" || s.player.packPending
-    ? `<div class="pack shake"><span>Lapo<br>Pack</span></div><p class="mute" style="text-align:center">Asking the VRF oracle for a random draw…</p>`
-    : stage === "reveal" && S.draw
-      ? `<div class="reveal" style="display:flex;justify-content:center">${cardWith(S.draw.card, { width: 230 })}</div>
-        <h3 style="text-align:center;margin-top:12px">You drew ${drew(S.draw.card)}!</h3>
-        <p class="mute" style="text-align:center;margin:4px 0">Verify this draw: ${link(S.draw.request, true, "request")}${S.draw.callback ? ` · ${link(S.draw.callback, true, "VRF callback")}` : ""}</p>`
-      : `<div class="pack"><span>Lapo<br>Pack</span></div>`;
+  const stageHtml = s.player.packPending && !packOpen
+    ? `<div class="pack shake"><span>Lapo<br>Pack</span></div><p class="mute" style="text-align:center">A pack is waiting for its random result from the VRF oracle. Your card appears in My Cards when it arrives.</p>${btn("packcheck", "Check now", { cls: "sm" })}`
+    : `<div class="pack"><span>Lapo<br>Pack</span></div>`;
+  const hint = s.where !== "rollup" ? `You are off the floor. ${btn("enter", "Enter the floor", { cls: "sm go" })}` : chips < PACK_PRICE ? `You have ${fmt(chips)} ${unit()} chips, a pack costs ${PACK_PRICE}. ${btn("getchips", "Get chips", { cls: "sm get-chips" })}` : "Pack money goes to the jackpot.";
   return `<div class="head"><div><h1>Packs</h1><small>Each draw is random from MagicBlock VRF, with the odds below</small></div></div>
   <div class="grid cols2 wide"><div class="panel" style="text-align:center">${stageHtml}
     <div class="row" style="justify-content:center;margin-top:14px">${btn("pack", `Open pack · ${PACK_PRICE} ${unit()} chips`, { cls: "go big", off: !can })}</div>
-    <small>${s.where !== "rollup" ? "Enter the floor first (Cashier)." : chips < PACK_PRICE ? `You have ${fmt(chips)} ${unit()} chips: buy more in the Cashier.` : "Pack money goes to the jackpot."}</small></div>
-    <div class="panel"><h2>True odds</h2><div class="list">${odds.map(([n, pct, r]) => `<div class="line"><b style="color:${RARITY_COLORS[r]};width:90px">${n}</b><div class="grow"><div class="meter"><i style="width:${pct * 1.6}%;background:${RARITY_COLORS[r]}"></i></div></div><b class="num">${pct}%</b><small>+${RARITY_BONUS_BP[r]} bp</small></div>`).join("")}</div>
-    <p class="mute" style="margin-bottom:0">Each of the 8 tokens is equally likely. The program draws these odds exactly; there are no hidden near-misses.</p>
+    <div class="row" style="justify-content:center;margin-top:8px"><small>${hint}</small></div></div>
+    <div class="panel"><h2>True odds</h2><div class="list">${odds.map(([n, pct, r]) => `<div class="line"><b style="color:${RARITY_COLORS[r]};width:90px">${n}</b><div class="grow"><div class="meter"><i style="width:${pct * 1.6}%;background:${RARITY_COLORS[r]}"></i></div></div><b class="num">${pct}%</b></div>`).join("")}</div>
+    <p class="mute" style="margin-bottom:0">Each of the 8 tokens is equally likely. The card is decided only by the VRF result. The highlight on the opening screen always stops on the same schedule, so it never hints at what you won, and rare cards get no extra pause. There are no hidden near-misses.</p>
     ${S.pulls.length ? `<h3 style="margin-top:14px">Your pulls this session</h3><div class="cards">${S.pulls.slice(0, 6).map((d) => cardWith(d.card, { width: 74 })).join("")}</div>` : ""}</div></div>`;
 }
 
@@ -355,34 +363,99 @@ function marketPage(s: Snapshot) {
     <h2 style="margin:18px 0 10px">For sale</h2><div class="cards">${others.map((l) => listing(l, false)).join("") || "<p class=\"mute\">Nothing for sale right now.</p>"}</div>`;
 }
 
+function whereText(s: Snapshot) {
+  return s.where === "rollup" ? "On the floor (rollup)" : s.where === "base" ? "In the cashier (devnet)" : s.where === "none" ? "Not joined" : "Moving between layers";
+}
+
 function cashierPage(s: Snapshot) {
   const wallet = connectedWallet();
   const u = unit();
   const chips = chipsOf(s);
   const costPer = S.currency === 0 ? 0.05 : 5;
-  const funds = S.currency === 0 ? s.sol >= S.buy * game.LAMPORTS_PER_CHIP + 5000 : s.usdt >= (S.buy / 100);
-  const onBase = s.where === "base";
+  const atTable = s.myTable?.status === "waiting" && s.myTable.currency === S.currency ? s.myTable.stake : 0;
   return `<div class="head"><div><h1>Cashier</h1><small>Move money between your wallets and chips</small></div></div>
+  <div class="balances">
+    <div class="panel"><h3>Connected wallet${wallet ? ` · ${esc(wallet.name)}` : ""}</h3><div class="big num">${wallet ? (S.phantomSol === null ? "…" : (S.phantomSol / 1e9).toFixed(4) + " SOL") : "not connected"}</div><small>${wallet ? `<code>${short(wallet.address)}</code> · yours, kept separate` : "Connect Phantom to send devnet SOL to your game wallet"}</small></div>
+    <div class="panel"><h3>Game wallet (in this browser)</h3><div class="big num">${(s.sol / 1e9).toFixed(4)} SOL</div><small>${s.usdt.toFixed(2)} test USDT · <a href="${explorerAccount(game.me.publicKey)}" target="_blank" rel="noopener"><code>${short(game.me.publicKey.toBase58())}</code></a></small></div>
+    <div class="panel"><h3>Your ${u} chips</h3><div class="big num">${fmt(chips)}</div><small>${whereText(s)}${atTable ? ` · ${fmt(atTable)} more at your open table` : ""}</small></div></div>
   <div class="grid cols2 wide">
   <div class="panel"><h2>Wallets</h2>
-    <div class="kv"><span>Connected wallet</span><span>${wallet ? `${esc(wallet.name)} · <code>${short(wallet.address)}</code>` : "not connected"}</span>
-      <span>Game wallet</span><span><a href="${explorerAccount(game.me.publicKey)}" target="_blank" rel="noopener"><code>${short(game.me.publicKey.toBase58())}</code></a></span>
-      <span>Game wallet balance</span><span class="num">${(s.sol / 1e9).toFixed(4)} SOL · ${s.usdt.toFixed(2)} test USDT</span></div>
-    <p class="mute" style="margin:6px 0 10px">Your <b>game wallet</b> is a small devnet-only wallet kept in this browser, so battles never pop up a signature request. Your own wallet only sends it devnet SOL, and takes it back when you withdraw. Never send the game wallet real funds.</p>
+    <p class="mute" style="margin:0 0 10px">Your <b>game wallet</b> is a small devnet-only wallet kept in this browser, so battles never pop up a signature request. Your own wallet only sends it devnet SOL, and takes it back when you withdraw. Never send the game wallet real funds.</p>
     <div class="row">${wallet ? [0.1, 0.2, 0.5].map((v) => btn("fund", `Send ${v} SOL`, { arg: v })).join("") + btn("withdraw", "Withdraw SOL back", { off: s.sol <= 5000 }) + btn("disconnect", "Disconnect", { cls: "sm" })
       : btn("connect", "Connect wallet", { cls: "go" }) + `<button class="btn" data-act="copy">Copy game address</button><a class="btn" href="https://faucet.solana.com" target="_blank" rel="noopener">Devnet faucet</a>`}</div>
     ${wallet ? "" : `<div class="row" style="margin-top:10px"><input data-in="withdrawTo" class="field wide-field" placeholder="Withdraw SOL to this devnet address" value="${esc(S.withdrawTo)}" aria-label="Withdraw address">${btn("withdraw-to", "Withdraw SOL", { off: s.sol <= 5000 || !S.withdrawTo.trim() })}</div>`}
     <small>In Phantom, turn on Settings → Developer Settings → Testnet Mode so it uses devnet.</small></div>
   <div class="panel"><h2>Chips</h2>
-    <div class="kv"><span>Your ${u} chips</span><span class="num">${fmt(chips)}</span><span>Rate</span><span>500 chips = ${costPer} ${S.currency === 0 ? "SOL" : "test USDT"}</span><span>Where your chips are</span><span>${s.where === "rollup" ? "On the floor (rollup)" : s.where === "base" ? "In the cashier (devnet)" : s.where === "none" ? "Not joined" : "Half way"}</span></div>
+    <div class="kv"><span>Rate</span><span>500 chips = ${costPer} ${S.currency === 0 ? "SOL" : "test USDT"}</span></div>
     ${!s.player ? `<div class="row">${btn("enter-game", "Enter the game", { cls: "go" })}</div>` : `
-    <div class="row">${[500, 1000, 2500].map((n) => `<button class="chip ${S.buy === n ? "on" : ""}" data-act="buyamt" data-arg="${n}">${fmt(n)}</button>`).join("")}
-      ${btn("buy", `Buy ${fmt(S.buy)} chips`, { cls: "go", off: !onBase || !funds })}${S.currency === 1 ? btn("faucet", "Get 100 test USDT") : ""}</div>
-    <div class="row" style="margin-top:10px">${btn("cashout", `Cash out ${fmt(chips)} chips`, { off: !onBase || chips === 0 })}
-      ${s.where === "rollup" ? btn("leave", "Leave the floor", { off: s.battles.length > 0 || s.myTable?.status !== "empty" || s.player.packPending || s.player.escrowed > 0 }) : onBase ? btn("enter", "Enter the floor", { cls: "go" }) : ""}</div>
-    <small>${s.where === "rollup" ? (s.player.escrowed > 0 ? "A card is at a table, in a battle or listed: finish or cancel it first, then leave the floor to cash out." : "To buy or cash out chips you leave the floor first (this can take about a minute).") : "Buy and cash out happen on Solana devnet. Enter the floor to play."}</small>`}</div></div>
+    <div class="row" role="group" aria-label="Amount of chips">${[500, 1000, 2500].map((n) => `<button class="chip ${S.buy === n ? "on" : ""}" data-act="buyamt" data-arg="${n}" aria-pressed="${S.buy === n}">${fmt(n)}</button>`).join("")}</div>
+    <div class="row" style="margin-top:10px">${btn("getchips", `Buy ${fmt(S.buy)} chips`, { cls: "go" })}${btn("cashout-flow", `Cash out ${fmt(chips)} chips`)}${s.where === "base" ? btn("enter", "Enter the floor", { cls: "go" }) : ""}${S.currency === 1 ? btn("faucet", "Get 100 test USDT") : ""}</div>
+    <small>Buying and cashing out happen off the floor. These buttons walk you through it step by step and ask before cancelling anything.</small>`}</div></div>
   <div class="panel" style="margin-top:16px"><h2>Recent activity</h2>${S.history.length ? `<ul class="hist">${S.history.slice(0, 10).map((h) => `<li>${h}</li>`).join("")}</ul>` : "<p class=\"mute\">Nothing yet.</p>"}
     <small>Program <a href="${explorerAccount(PROGRAM_ID)}" target="_blank" rel="noopener"><code>${PROGRAM_ID}</code></a></small></div>`;
+}
+
+/** The guided buy / cash-out flow. It says what blocks each step and gives a button for it. Nothing is cancelled without a click. */
+function flowHtml(s: Snapshot): string {
+  const f = S.flow!;
+  const u = unit();
+  const me = game.me.publicKey;
+  const wallet = connectedWallet();
+  const buy = f.goal === "buy";
+  const p = s.player;
+  const chips = p ? p.chips[S.currency] : 0;
+  const onFloor = s.where === "rollup", moving = s.where === "mixed", onBase = s.where === "base";
+  const feeLamports = 10_000_000; // 0.01 SOL kept for network fees
+  const needLamports = (S.currency === 0 ? S.buy * game.LAMPORTS_PER_CHIP : 0) + feeLamports;
+  const solOk = s.sol >= needLamports;
+  const usdtOk = S.currency === 0 || s.usdt >= S.buy / 100;
+  const done = buy ? f.bought : f.cashed;
+  const fundsOk = done || !buy || (solOk && usdtOk);
+  const mine = S.listings.filter((l) => l.seller.equals(me) && l.active);
+
+  // What stops the player from leaving the floor, each with its own fix.
+  const blockers: string[] = [];
+  if (onFloor || moving) {
+    for (const t of s.battles) blockers.push(`<div class="why"><b>A battle is running</b> (${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} table). It settles about a minute after it started and then you can leave. Nothing to cancel.</div>`);
+    if (s.myTable?.status === "waiting") blockers.push(`<div class="why"><b>Your table is open</b> with ${TOKEN_INFO[s.myTable.cardA.token].ticker} and ${fmt(s.myTable.stake)} chips on it.</div>${btn("close", "Cancel my table (card and chips come back)", { cls: "sm" })}`);
+    for (const l of mine) blockers.push(`<div class="why"><b>A card is listed</b> on the market: ${TOKEN_INFO[l.card.token].ticker} ${RARITY_NAMES[l.card.rarity]} for ${fmt(l.price)} chips.</div>${btn("cancel", "Cancel listing (card comes back)", { arg: l.slot, cls: "sm" })}`);
+    if (p?.packPending) blockers.push(`<div class="why"><b>A pack is still being drawn.</b> The random result arrives in a few seconds; this page updates by itself.</div>`);
+    if (!blockers.length && p && p.escrowed > 0) blockers.push(`<div class="why"><b>A card is held on the floor</b> that this page cannot name yet. Wait a few seconds for it to refresh; if it stays, tell us which action you did last.</div>`);
+  }
+  const clear = !blockers.length;
+
+  const phantomEnough = S.phantomSol !== null && S.phantomSol >= Math.max(0, needLamports - s.sol) + 5000;
+  const topup = Math.max(0.05, Math.ceil(((needLamports - s.sol) / 1e9) * 100) / 100);
+  const fundText = !usdtOk
+    ? `<div class="why">You need ${(S.buy / 100).toFixed(2)} test USDT and have ${s.usdt.toFixed(2)}.</div>${btn("faucet", "Get 100 test USDT", { cls: "sm" })}`
+    : `<div class="why">Your game wallet has ${(s.sol / 1e9).toFixed(4)} SOL. ${fmt(S.buy)} chips need ${(needLamports / 1e9).toFixed(4)} SOL (including network fees).${wallet ? ` Your ${esc(wallet.name)} has ${S.phantomSol === null ? "…" : (S.phantomSol / 1e9).toFixed(4)} SOL.` : ""}</div>` +
+      (wallet ? btn("fund", `Send ${topup} SOL from ${esc(wallet.name)}`, { arg: topup, cls: "sm", off: !phantomEnough }) + (phantomEnough ? "" : `<div class="why down">${esc(wallet.name)} does not have enough devnet SOL (is Testnet Mode on?).</div>`)
+        : btn("connect", "Connect wallet", { cls: "sm" }) + ` <button class="btn sm" data-act="copy">Copy game address</button> <a class="btn sm" href="https://faucet.solana.com" target="_blank" rel="noopener">Devnet faucet</a>`);
+
+  const amounts = buy ? `<div class="row" role="group" aria-label="Amount of chips">${[500, 1000, 2500].map((n) => `<button class="chip ${S.buy === n ? "on" : ""}" data-act="buyamt" data-arg="${n}" aria-pressed="${S.buy === n}">${fmt(n)}</button>`).join("")}</div>` : "";
+  const goLabel = buy ? `${onFloor || moving ? "Leave the floor and buy" : "Buy"} ${fmt(S.buy)} chips` : `${onFloor || moving ? "Leave the floor and cash out" : "Cash out"} ${fmt(chips)} chips`;
+  const goOff = !p || !clear || !fundsOk || (!buy && chips === 0);
+  const goWhy = !p ? "Enter the game first." : !clear ? "Fix the item above first." : !fundsOk ? "Add funds first (step 1)." : !buy && chips === 0 ? "You have no chips to cash out." : "";
+  const step = (cls: string, n: number, title: string, body: string) =>
+    `<li class="${cls}"><span class="tick-dot">${cls === "done" ? "✓" : n}</span><div><b>${title}</b>${body}</div></li>`;
+  const stepsHtml = [
+    buy ? step(fundsOk ? "done" : "now", 1, fundsOk ? "Game wallet has enough" : "Add funds to your game wallet", fundsOk ? "" : fundText) : "",
+    (onFloor || moving) ? step(done ? "done" : clear ? "" : fundsOk ? "now" : "", buy ? 2 : 1, clear ? "Nothing in the way" : "Something is in the way", clear ? `<div class="why">No open table, battle, listing or pending pack.</div>` : blockers.join("")) : "",
+    step(done ? "done" : onBase ? "" : "", buy ? 3 : 2, "Leave the floor", `<div class="why">${onBase ? "You are already at the cashier." : "Moves your chips from the rollup back to Solana devnet. It can take up to a minute."}</div>`),
+    step(done ? "done" : fundsOk && clear ? "now" : "", buy ? 4 : 3, buy ? `Buy ${fmt(S.buy)} chips` : `Cash out ${fmt(chips)} chips`, buy ? amounts : ""),
+    step(done && onFloor ? "done" : done ? "now" : "", buy ? 5 : 4, "Go back to the floor", `<div class="why">You choose this at the end. Nothing is moved back unless you press the button.</div>`),
+  ].join("");
+  const status = S.status.html ? `<p class="status ${S.status.bad ? "bad" : ""}" role="status">${S.status.html}</p>` : "";
+  const finished = done
+    ? `<p><b>${buy ? "Chips bought." : "Cashed out."}</b> ${onFloor ? "You are back on the floor." : "Want to go back to the floor to play?"}</p>
+       <div class="row">${onFloor ? "" : btn("enter", "Enter the floor again", { cls: "go" })}<button class="btn" data-act="flow-close">${onFloor ? "Done" : "Stay at the cashier"}</button></div>`
+    : `<div class="row">${btn("flow-go", goLabel, { cls: "go", off: goOff })}<button class="btn" data-act="flow-close">Not now</button></div>${goOff && goWhy ? `<small>${goWhy}</small>` : ""}`;
+  return `<div class="modal-back" data-act="flow-close"><div class="modal flow" role="dialog" aria-label="${buy ? "Get chips" : "Cash out"}" data-act="noop">
+    <h2>${buy ? "Get chips" : "Cash out"}</h2>
+    <p class="mute" style="margin:0">${buy ? "Chips are bought off the floor, so here is what happens, in order. Nothing is cancelled unless you press its button." : "Chips are cashed out off the floor. Here is what happens, in order."}</p>
+    <div class="flow-bal"><div><small>${wallet ? esc(wallet.name) : "Connected wallet"}</small><b>${wallet ? (S.phantomSol === null ? "…" : (S.phantomSol / 1e9).toFixed(3) + " SOL") : "not connected"}</b></div>
+      <div><small>Game wallet</small><b>${(s.sol / 1e9).toFixed(3)} SOL</b></div><div><small>${u} chips</small><b>${fmt(chips)}</b></div></div>
+    ${status}<ol class="flow-steps">${stepsHtml}</ol>${finished}</div></div>`;
 }
 
 function jackpotPage(s: Snapshot | null) {
@@ -450,9 +523,10 @@ function render() {
     chips: joined ? chipsOf(s!) : null, currency: S.currency,
     badges: s?.battles.length ? { play: "LIVE" } : undefined,
     sound: { open: S.soundOpen, ...getPrefs() },
+    lowChips: joined && chipsOf(s!) < PACK_PRICE && r !== "cashier",
   }, `${statusHtml}${page}`);
   // Pop-ups live in their own layer, so a price tick behind them never restarts their animation.
-  const layer = (S.modal ? modalHtml() : "") + (S.result ? resultHtml(S.result) : "");
+  const layer = (S.modal ? modalHtml() : "") + (S.flow && s?.player ? flowHtml(s) : "") + (S.result ? resultHtml(S.result) : "");
   if (layer !== lastLayer) { lastLayer = layer; $("layer").innerHTML = layer; }
   if (html === lastHtml) return;
   lastHtml = html;
@@ -471,6 +545,8 @@ async function refresh() {
   try {
     const before = S.snap;
     const snap = await game.read();
+    const w = connectedWallet();
+    S.phantomSol = w ? await game.balanceOf(w.address).catch(() => S.phantomSol) : null;
     if (route() === "market" || route() === "cards" || Date.now() - listingsAt > 10_000) {
       S.listings = await game.listings().catch(() => S.listings);
       listingsAt = Date.now();
@@ -494,6 +570,7 @@ function trackBattle(before: Snapshot | null, after: Snapshot) {
   const t = after.battles[0];
   if (t) {
     const key = t.address + (t.endSlot ?? t.endsAt);
+    if (!S.seenBattles.has(key)) { S.seenBattles.add(key); S.joinedAt = Date.now(); sfx("stake"); }
     if (!S.series || S.series.key !== key) S.series = { key, a: [], b: [] };
     const sc = liveScores(t, after.prices);
     if (sc.a && sc.b && now <= game.endsAtSec(t) + 1) {
@@ -572,6 +649,22 @@ const ACTIONS: Record<string, (arg: string) => void> = {
   dir: (a) => { S.up = a === "up"; sfx(S.up ? "up" : "down"); },
   filter: (a) => { S.filter = Number(a); },
   buyamt: (a) => { S.buy = Number(a); },
+  getchips: () => { S.flow = { goal: "buy", bought: false, cashed: false }; S.status = { html: "", bad: false }; listingsAt = 0; refresh(); },
+  "cashout-flow": () => { S.flow = { goal: "cashout", bought: false, cashed: false }; S.status = { html: "", bad: false }; listingsAt = 0; refresh(); },
+  "flow-close": () => { S.flow = null; S.status = { html: "", bad: false }; },
+  "flow-go": () => {
+    const f = S.flow;
+    if (!f) return;
+    act(f.goal === "buy" ? `Buy ${fmt(S.buy)} chips` : "Cash out", async () => {
+      let s = S.snap!;
+      if (s.where === "rollup" || s.where === "mixed") await game.leaveFloor();
+      s = await game.read();
+      if (s.where !== "base") throw new Error("you are not off the floor yet. Wait a few seconds and press the button again");
+      const sig = f.goal === "buy" ? await game.buy(S.currency, S.buy) : await game.cashOut(S.currency, s.player!.chips[S.currency]);
+      if (f.goal === "buy") f.bought = true; else f.cashed = true;
+      return sig;
+    }, { rollup: false });
+  },
   connect: () => { S.modal = true; },
   noop: () => {},
   "close-modal": () => { S.modal = false; },
@@ -593,18 +686,31 @@ const ACTIONS: Record<string, (arg: string) => void> = {
     s = await game.read();
     if (s.where === "none") return game.join();
   }, { rollup: false }),
-  buy: () => act(`Buy ${fmt(S.buy)} chips`, () => game.buy(S.currency, S.buy), { rollup: false }),
   cashout: () => act("Cash out", () => game.cashOut(S.currency, S.snap!.player!.chips[S.currency]), { rollup: false }),
   faucet: () => act("Test USDT faucet", game.faucet, { rollup: false }),
   enter: () => act("Enter the floor", game.enterFloor, { rollup: false }),
   leave: () => act("Leave the floor (can take a minute)", game.leaveFloor),
   pack: () => {
-    S.packStage = "opening"; S.draw = null; sfx("shuffle");
-    act("Open pack", async () => {
-      const d = await game.openPack(S.currency);
-      S.draw = d; S.packStage = "reveal"; S.pulls.unshift(d); revealSound(d.card.rarity);
-    }, { done: () => (S.draw ? `You drew ${drew(S.draw.card)}.` : "") }).finally(() => { if (!S.draw) S.packStage = "idle"; render(); });
+    if (S.busy || packOpen) return;
+    const currency = S.currency;
+    let drawn: Draw | null = null;
+    sfx("shuffle");
+    // The result promise starts the highlight at once and stops it only when the real card arrives.
+    const result = (async () => {
+      const request = await game.requestPack(currency);
+      try { drawn = await game.finishDraw(request, 30_000); }
+      catch { throw new Error("The random result has not arrived yet, so no card is shown. Your pack is paid for and still pending: your card will appear in My Cards as soon as the VRF oracle answers. Nothing was lost."); }
+      S.snap = await game.read().catch(() => S.snap);
+      return { card: drawn.card, links: `Verify this draw: ${link(request, true, "request")}${drawn.callback ? ` · ${link(drawn.callback, true, "VRF callback")}` : ""}` };
+    })();
+    packOpen = true;
+    void playPack(result, {
+      canAgain: () => { const p = S.snap?.player; return !!p && S.snap!.where === "rollup" && p.chips[S.currency] >= PACK_PRICE && !p.packPending; },
+      again: () => ACTIONS.pack(""),
+    }).finally(() => { packOpen = false; render(); });
+    act("Open pack", async () => { await result; S.pulls.unshift(drawn!); }, { done: () => `You drew ${drew(drawn!.card)}.` });
   },
+  packcheck: () => act("Check pack", async () => { const d = await game.finishDraw("", 20_000); S.pulls.unshift(d); }, { done: () => "Your card arrived: see My Cards." }),
   open: () => { sfx("stake"); act("Open table", () => game.openTable(S.currency, S.tier, S.sel, S.up)); },
   close: () => act("Cancel table", game.closeTable),
   challenge: (address) => { sfx("stake"); act("Challenge", () => {

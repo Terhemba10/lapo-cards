@@ -88,7 +88,24 @@ export const pda = {
   faucet: () => seeds(Buffer.from("faucet")),
   player: (owner) => seeds(Buffer.from("player"), owner.toBuffer()),
   table: (owner) => seeds(Buffer.from("table"), owner.toBuffer()),
+  fuel: () => seeds(Buffer.from("fuel")),
 };
+
+// MagicBlock's crank program on the rollup (Hydra), its rent vault, and the magic program.
+export const HYDRA = new PublicKey("eHyd5BU8QffvHi4GnXwxrK4WpS7pM2x9UGKHBWii7mf");
+export const HYDRA_VAULT = new PublicKey("MagicVau1t999999999999999999999999999999999");
+export const MAGIC = new PublicKey("Magic11111111111111111111111111111111111111");
+const SLOT_FLAG = 1n << 62n;
+/** The end slot of a battle, or null for a battle that started before the slot timer (its ends_at is unix seconds). */
+export const endSlotOf = (endsAt) => { const v = BigInt(endsAt.toString()); return v & SLOT_FLAG ? Number(v & (SLOT_FLAG - 1n)) : null; };
+/** One crank per battle: the table owner's key with the end slot mixed into its first 8 bytes. */
+export function crankSeed(creator, endSlot) {
+  const seed = Buffer.from(creator.toBytes()), end = Buffer.alloc(8);
+  end.writeBigUInt64LE(BigInt(endSlot));
+  for (let i = 0; i < 8; i++) seed[i] ^= end[i];
+  return seed;
+}
+export const crankPda = (seed) => PublicKey.findProgramAddressSync([Buffer.from("crank"), pda.fuel().toBuffer(), seed], HYDRA)[0];
 
 export const feed = (token) =>
   PublicKey.findProgramAddressSync(

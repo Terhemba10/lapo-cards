@@ -4,3 +4,4 @@ node_modules/
 *keypair*.json
 dist/
 .vercel
+app/public/tk.json

@@ -38,6 +38,8 @@ export interface ShellState {
   badges?: Record<string, string>;
   /** The sound button in the top bar: whether its panel is open, and the two switches. */
   sound?: { open: boolean; music: boolean; fx: boolean };
+  /** Chips are low: show the Get chips button in the top bar. */
+  lowChips?: boolean;
 }
 
 export const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
@@ -66,6 +68,7 @@ export function topbarHtml(s: ShellState): string {
     <span class="devnet">Devnet, test tokens only</span>
     <span class="grow"></span>
     ${s.chips !== null ? `<span class="pill" title="Your ${unit} chips"><svg class="coin" viewBox="0 0 24 24" fill="#ffc83d" stroke="#8a6200" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 10h6M9 14h6" stroke="#8a6200"/></svg><span class="num">${s.chips.toLocaleString("en-US")}</span> chips</span>` : ""}
+    ${s.lowChips ? `<button class="btn get-chips sm" data-act="getchips">Get chips</button>` : ""}
     <span class="seg" role="group" aria-label="Currency">
       <button data-act="currency" data-arg="0" class="${s.currency === 0 ? "on" : ""}">SOL</button>
       <button data-act="currency" data-arg="1" class="${s.currency === 1 ? "on" : ""}">test USDT</button></span>
