@@ -1,0 +1,1 @@
+const q=(s)=>document.querySelector(s); return JSON.stringify({hash:location.hash, hl:q('.line.hl')?.innerText.slice(0,100), arena:!!q('.arena'), btns:[...document.querySelectorAll('main button')].map(b=>b.innerText.slice(0,25)).filter(Boolean).slice(0,12), status:q('.status')?.innerText, text:document.getElementById('root').innerText.slice(0,200)});

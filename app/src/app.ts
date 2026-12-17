@@ -57,6 +57,7 @@ const S = {
   series: null as null | { key: string; a: [number, number][]; b: [number, number][] },
 };
 let packOpen = false;
+let battleBase: { key: string; wins: number; losses: number; streak: number; chips: number[] } | null = null;
 let lastBattle: { t: TableState; prices: (bigint | null)[]; mine: boolean } | null = null;
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -657,6 +658,9 @@ function trackBattle(before: Snapshot | null, after: Snapshot) {
   if (t) {
     const key = t.address + (t.endSlot ?? t.endsAt);
     if (!S.seenBattles.has(key)) { S.seenBattles.add(key); S.joinedAt = Date.now(); sfx("stake"); }
+    // The player's record as the battle starts. Comparing against it, not against the previous tick, keeps the result right
+    // even when one read caught the table before settlement and the player after it.
+    if (after.player && battleBase?.key !== key) battleBase = { key, wins: after.player.wins, losses: after.player.losses, streak: after.player.streak, chips: [...after.player.chips] };
     if (!S.series || S.series.key !== key) S.series = { key, a: [], b: [] };
     const sc = liveScores(t, after.prices);
     if (sc.a && sc.b && now <= game.endsAtSec(t) + 1) {
@@ -666,8 +670,12 @@ function trackBattle(before: Snapshot | null, after: Snapshot) {
     lastBattle = { t, prices: after.prices, mine: t.creator.equals(game.me.publicKey) };
     return;
   }
-  const a = before?.player, b = after.player;
+  const b = after.player;
+  const a = battleBase && b ? { wins: battleBase.wins, losses: battleBase.losses, chips: battleBase.chips, streak: battleBase.streak } : null;
   if (!lastBattle || !a || !b || !before!.battles.length) return;
+  // The ended battle's own start record, even if a later one began since.
+  const keyEnded = lastBattle.t.address + (lastBattle.t.endSlot ?? lastBattle.t.endsAt);
+  if (battleBase?.key !== keyEnded) return;
   const { t: ended, mine } = lastBattle;
   // Fresh prices read just after settlement: a closer match to the price the program used than the last tick of the battle.
   const sc = liveScores(ended, after.prices);
