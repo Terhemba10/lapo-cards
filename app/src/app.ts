@@ -248,7 +248,7 @@ function battleHtml(s: Snapshot, t: TableState) {
 function resultHtml(r: Result) {
   const confetti = r.kind === "win" ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="left:${(i * 37) % 100}%;background:${["#ffc83d", "#ff3d8b", "#4dd2ff", "#2ee59d"][i % 4]};animation-delay:${(i % 9) * 0.22}s"></i>`).join("")}</div>` : "";
   const title = r.kind === "win" ? "YOU WIN" : r.kind === "lose" ? "YOU LOST" : r.kind === "refund" ? "REFUNDED" : "DRAW";
-  return `<div class="result ${r.kind === "lose" ? "lose" : ""}" role="dialog" aria-label="${title}">${confetti}<div>
+  return `<div class="result ${r.kind === "lose" ? "lose" : ""}" role="dialog" aria-label="${title}">${confetti}<button class="x res-x" data-act="close-result" aria-label="Close">&times;</button><div class="res-in">
     <h2>${title}</h2><p class="mute" style="font-size:18px;margin:0">${r.text}</p>
     ${r.kind === "refund" ? "" : `<p class="mute" style="margin:6px 0 0">Reading just after settlement: you ${r.mineScore} · them ${r.theirScore}</p>`}
     <div class="cards">${cardHtml({ ...r.mine, width: 120 })}${cardHtml({ ...r.theirs, width: 120 })}</div>
@@ -451,11 +451,11 @@ function flowHtml(s: Snapshot): string {
        <div class="row">${onFloor ? "" : btn("enter", "Enter the floor again", { cls: "go" })}<button class="btn" data-act="flow-close">${onFloor ? "Done" : "Stay at the cashier"}</button></div>`
     : `<div class="row">${btn("flow-go", goLabel, { cls: "go", off: goOff })}<button class="btn" data-act="flow-close">Not now</button></div>${goOff && goWhy ? `<small>${goWhy}</small>` : ""}`;
   return `<div class="modal-back" data-act="flow-close"><div class="modal flow" role="dialog" aria-label="${buy ? "Get chips" : "Cash out"}" data-act="noop">
-    <h2>${buy ? "Get chips" : "Cash out"}</h2>
-    <p class="mute" style="margin:0">${buy ? "Chips are bought off the floor, so here is what happens, in order. Nothing is cancelled unless you press its button." : "Chips are cashed out off the floor. Here is what happens, in order."}</p>
+    <div class="modal-head"><h2>${buy ? "Get chips" : "Cash out"}</h2><button class="x" data-act="flow-close" aria-label="Close" ${S.busy ? "disabled" : ""}>&times;</button></div>
+    <div class="modal-body"><p class="mute" style="margin:0">${buy ? "Chips are bought off the floor, so here is what happens, in order. Nothing is cancelled unless you press its button." : "Chips are cashed out off the floor. Here is what happens, in order."}</p>
     <div class="flow-bal"><div><small>${wallet ? esc(wallet.name) : "Connected wallet"}</small><b>${wallet ? (S.phantomSol === null ? "…" : (S.phantomSol / 1e9).toFixed(3) + " SOL") : "not connected"}</b></div>
       <div><small>Game wallet</small><b>${(s.sol / 1e9).toFixed(3)} SOL</b></div><div><small>${u} chips</small><b>${fmt(chips)}</b></div></div>
-    ${status}<ol class="flow-steps">${stepsHtml}</ol>${finished}</div></div>`;
+    ${status}<ol class="flow-steps">${stepsHtml}</ol>${finished}</div></div></div>`;
 }
 
 function jackpotPage(s: Snapshot | null) {
@@ -492,10 +492,11 @@ function howPage() {
 function modalHtml() {
   const wallets = browserWallets();
   return `<div class="modal-back" data-act="close-modal"><div class="modal" role="dialog" aria-label="Connect wallet" data-act="noop">
-    <h2>Connect a wallet</h2><p class="mute">Used only to send devnet SOL to your game wallet and take it back. Your wallet never signs game moves.</p>
+    <div class="modal-head"><h2>Connect a wallet</h2><button class="x" data-act="close-modal" aria-label="Close">&times;</button></div>
+    <div class="modal-body"><p class="mute">Used only to send devnet SOL to your game wallet and take it back. Your wallet never signs game moves.</p>
     ${wallets.length ? wallets.map((w) => `<button class="btn wal" data-act="pick-wallet" data-arg="${esc(w.name)}">${w.icon ? `<img src="${esc(w.icon)}" alt="" width="24" height="24">` : ""}${esc(w.name)}</button>`).join("")
       : `<p>No Solana wallet found in this browser. Install <a href="https://phantom.com" target="_blank" rel="noopener">Phantom</a> or Solflare, then reload this page.</p>`}
-    <div class="row" style="margin-top:12px"><button class="btn" data-act="close-modal">Close</button></div></div></div>`;
+    <div class="row" style="margin-top:12px"><button class="btn" data-act="close-modal">Close</button></div></div></div></div>`;
 }
 
 let lastHtml = "";
@@ -528,6 +529,7 @@ function render() {
   // Pop-ups live in their own layer, so a price tick behind them never restarts their animation.
   const layer = (S.modal ? modalHtml() : "") + (S.flow && s?.player ? flowHtml(s) : "") + (S.result ? resultHtml(S.result) : "");
   if (layer !== lastLayer) { lastLayer = layer; $("layer").innerHTML = layer; }
+  document.documentElement.classList.toggle("lock", !!layer);
   if (html === lastHtml) return;
   lastHtml = html;
   // Keep typing focus when the page is redrawn.
@@ -651,7 +653,7 @@ const ACTIONS: Record<string, (arg: string) => void> = {
   buyamt: (a) => { S.buy = Number(a); },
   getchips: () => { S.flow = { goal: "buy", bought: false, cashed: false }; S.status = { html: "", bad: false }; listingsAt = 0; refresh(); },
   "cashout-flow": () => { S.flow = { goal: "cashout", bought: false, cashed: false }; S.status = { html: "", bad: false }; listingsAt = 0; refresh(); },
-  "flow-close": () => { S.flow = null; S.status = { html: "", bad: false }; },
+  "flow-close": () => { if (S.busy) return; S.flow = null; S.status = { html: "", bad: false }; },
   "flow-go": () => {
     const f = S.flow;
     if (!f) return;
@@ -769,3 +771,10 @@ setInterval(() => {
   if (document.visibilityState === "visible") refresh();
 }, 1500);
 void seat;
+
+// Escape closes the top pop-up, except while a transaction is running (the pack screen handles its own Escape).
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (S.flow) ACTIONS["flow-close"]?.(""); else if (S.modal) ACTIONS["close-modal"]?.(""); else if (S.result) ACTIONS["close-result"]?.(""); else return;
+  render();
+});

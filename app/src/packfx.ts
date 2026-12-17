@@ -39,7 +39,8 @@ export function playPack(result: Promise<PackResult>, o: { again?: () => void; c
   const msg = $(".pk-msg"), actions = $(".pk-actions");
   let skip = reduced, closed = false, finish!: () => void;
   const done = new Promise<void>((r) => (finish = r));
-  const close = () => { if (closed) return; closed = true; suspense(false); root.remove(); open = false; finish(); };
+  document.documentElement.classList.add("lock");
+  const close = () => { if (closed) return; closed = true; suspense(false); root.remove(); open = false; document.documentElement.classList.remove("lock"); finish(); };
   root.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-pk]");
     if (!b) return;

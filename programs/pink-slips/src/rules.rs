@@ -28,6 +28,16 @@ pub const CRANK_RENT_RESERVE: u64 = 30_000;
 /// `ends_at` with this bit set is the end slot. Without it, `ends_at` is unix seconds (a battle started before the upgrade).
 pub const SLOT_DEADLINE: i64 = 1 << 62;
 
+/// The Bot plays SOL tables up to Silver (200 chips). Per player: at most 6 battles and 600 chips staked in any 24 hours,
+/// and 30 battles in total, so at most 6 of the Bot's cards and 600 of its chips are at risk per player per day.
+pub const BOT_MAX_STAKE: u64 = 200;
+pub const BOT_WINDOW_SECS: i64 = 86_400;
+pub const BOT_DAY_BATTLES: u8 = 6;
+pub const BOT_DAY_STAKE: u64 = 600;
+pub const BOT_LIFETIME_BATTLES: u16 = 30;
+/// A request nobody answered can be cancelled after this many slots (about 30 s).
+pub const BOT_CANCEL_SLOTS: i64 = 3_000;
+
 pub fn slot_deadline(end_slot: u64) -> i64 {
     SLOT_DEADLINE | end_slot as i64
 }

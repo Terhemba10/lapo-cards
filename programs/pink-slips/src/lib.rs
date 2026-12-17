@@ -28,6 +28,8 @@ pub const CONFIG_SEED: &[u8] = b"config";
 pub const FAUCET_SEED: &[u8] = b"faucet";
 pub const LISTING_SEED: &[u8] = b"listing";
 pub const FUEL_SEED: &[u8] = b"fuel";
+pub const BOT_SEED: &[u8] = b"bot";
+pub const BOTLOG_SEED: &[u8] = b"botlog";
 /// MagicBlock's rollup crank program (Hydra), its rent vault and the magic program.
 pub const HYDRA_PROGRAM: Pubkey = pubkey!("eHyd5BU8QffvHi4GnXwxrK4WpS7pM2x9UGKHBWii7mf");
 pub const HYDRA_VAULT: Pubkey = pubkey!("MagicVau1t999999999999999999999999999999999");
@@ -254,6 +256,136 @@ pub mod pink_slips {
         let (token, rarity) = roll_card(randomness[0], unbiased_roll(&randomness[1..]));
         p.push(Card { token, rarity })?;
         p.pack_pending = false;
+        Ok(())
+    }
+
+
+    // ---------- the Bot ----------
+    // The Bot is a player whose owner address is a PDA of this program, so no private key for it exists anywhere.
+    // It never opens a table. A player asks it to take the seat at their own table, and its card and its up or
+    // down call come from the VRF result, which does not exist yet when the player has already committed.
+
+    /// Admin only, base layer. Creates the Bot's player account, stocks it with SOL chips (backed by the vault) and cards.
+    pub fn init_bot(ctx: Context<InitBot>, chips: u64, cards: Vec<Card>) -> Result<()> {
+        require!(cards.len() <= MAX_CARDS, GameError::CollectionFull);
+        let lamports = chips.checked_mul(LAMPORTS_PER_CHIP).ok_or(GameError::Math)?;
+        transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.key(),
+                Transfer { from: ctx.accounts.payer.to_account_info(), to: ctx.accounts.vault.to_account_info() },
+            ),
+            lamports,
+        )?;
+        let p = &mut ctx.accounts.bot_player;
+        p.owner = ctx.accounts.bot.key();
+        p.chips[SOL] = chips;
+        for c in cards.iter() {
+            p.push(*c)?;
+        }
+        Ok(())
+    }
+
+    /// Admin only.
+    pub fn delegate_bot(ctx: Context<DelegateBot>) -> Result<()> {
+        ctx.accounts
+            .delegate_bot_player(&ctx.accounts.payer, &[PLAYER_SEED, ctx.accounts.bot.key().as_ref()], config())?;
+        Ok(())
+    }
+
+    /// The player's record of battles against the Bot, which carries the per-player limits. Base layer.
+    pub fn init_botlog(ctx: Context<InitBotLog>) -> Result<()> {
+        ctx.accounts.botlog.owner = ctx.accounts.owner.key();
+        Ok(())
+    }
+
+    pub fn delegate_botlog(ctx: Context<DelegateBotLog>) -> Result<()> {
+        ctx.accounts
+            .delegate_botlog(&ctx.accounts.owner, &[BOTLOG_SEED, ctx.accounts.owner.key().as_ref()], config())?;
+        Ok(())
+    }
+
+    /// Ask the Bot to take the seat at your own waiting table. The table stays locked until the VRF result arrives.
+    pub fn bot_challenge(ctx: Context<BotChallenge>, client_seed: u8) -> Result<()> {
+        let t = &mut ctx.accounts.table;
+        require!(t.status == Status::Waiting, GameError::TableBusy);
+        require!(t.currency as usize == SOL, GameError::BotSolOnly);
+        require!(t.stake <= BOT_MAX_STAKE, GameError::BotStake);
+        let bot = &ctx.accounts.bot_player;
+        require!(bot.chips[SOL] >= t.stake && bot.card_count > 0, GameError::BotBusy);
+        let clock = Clock::get()?;
+        let l = &mut ctx.accounts.botlog;
+        if clock.unix_timestamp - l.window_start >= BOT_WINDOW_SECS {
+            l.window_start = clock.unix_timestamp;
+            l.battles = 0;
+            l.staked = 0;
+        }
+        require!(l.battles < BOT_DAY_BATTLES, GameError::BotLimit);
+        require!(l.staked + t.stake <= BOT_DAY_STAKE, GameError::BotLimit);
+        require!(l.total < BOT_LIFETIME_BATTLES, GameError::BotLimit);
+        l.battles += 1;
+        l.staked += t.stake;
+        l.total += 1;
+        t.status = Status::BotPending;
+        // The request slot is kept so a lost result can be cancelled later.
+        t.ends_at = clock.slot as i64;
+
+        let mut metas = vec![
+            SerializableAccountMeta { pubkey: ctx.accounts.table.key(), is_signer: false, is_writable: true },
+            SerializableAccountMeta { pubkey: ctx.accounts.bot_player.key(), is_signer: false, is_writable: true },
+        ];
+        for token in 0..TOKENS.len() as u8 {
+            metas.push(SerializableAccountMeta { pubkey: feed_address(token), is_signer: false, is_writable: false });
+        }
+        let ix = create_request_randomness_ix(RequestRandomnessParams {
+            payer: ctx.accounts.payer.key(),
+            oracle_queue: ctx.accounts.oracle_queue.key(),
+            callback_program_id: ID,
+            callback_discriminator: instruction::BotCallback::DISCRIMINATOR.to_vec(),
+            caller_seed: [client_seed; 32],
+            accounts_metas: Some(metas),
+            ..Default::default()
+        });
+        ctx.accounts.invoke_signed_vrf(&ctx.accounts.payer.to_account_info(), &ix)?;
+        Ok(())
+    }
+
+    /// Called by the VRF program. The random result picks the Bot's card from its collection and its direction,
+    /// then the battle starts, with both start prices read in this same transaction.
+    pub fn bot_callback(ctx: Context<BotCallback>, randomness: [u8; 32]) -> Result<()> {
+        let a = ctx.accounts;
+        let t = &mut a.table;
+        require!(t.status == Status::BotPending, GameError::NotPending);
+        let bot_key = bot_key();
+        let (expected, _) = Pubkey::find_program_address(&[PLAYER_SEED, bot_key.as_ref()], &ID);
+        require_keys_eq!(a.bot_player.key(), expected, GameError::BadPlayer);
+        let bot = &mut a.bot_player;
+        require!(bot.card_count > 0, GameError::BotBusy);
+        let pick = u32::from_le_bytes(randomness[2..6].try_into().unwrap()) % bot.card_count as u32;
+        t.up_b = randomness[1] & 1 == 1;
+        bot.spend(t.currency, t.stake)?;
+        t.card_b = bot.take(pick as u8)?;
+        t.challenger = bot_key;
+        let feeds = [&a.feed0, &a.feed1, &a.feed2, &a.feed3, &a.feed4, &a.feed5, &a.feed6, &a.feed7];
+        let clock = Clock::get()?;
+        let now = clock.unix_timestamp;
+        t.start_a = read_price(feeds[t.card_a.token as usize], t.card_a.token, now)?;
+        t.start_b = read_price(feeds[t.card_b.token as usize], t.card_b.token, now)?;
+        t.ends_at = slot_deadline(clock.slot + BATTLE_SLOTS);
+        t.status = Status::Live;
+        Ok(())
+    }
+
+    /// If the random result has not arrived after 30 seconds, take the table back and the player's count.
+    pub fn bot_cancel(ctx: Context<BotCancel>) -> Result<()> {
+        let t = &mut ctx.accounts.table;
+        require!(t.status == Status::BotPending, GameError::NotPending);
+        let clock = Clock::get()?;
+        require!(clock.slot as i64 >= t.ends_at + BOT_CANCEL_SLOTS, GameError::TooEarly);
+        let l = &mut ctx.accounts.botlog;
+        l.battles = l.battles.saturating_sub(1);
+        l.staked = l.staked.saturating_sub(t.stake);
+        l.total = l.total.saturating_sub(1);
+        t.status = Status::Waiting;
         Ok(())
     }
 
@@ -487,6 +619,11 @@ fn config() -> DelegateConfig {
     }
 }
 
+/// The Bot's owner address: a PDA of this program, so it has no private key.
+pub fn bot_key() -> Pubkey {
+    Pubkey::find_program_address(&[BOT_SEED], &ID).0
+}
+
 fn feed_address(token: u8) -> Pubkey {
     let id = TOKENS[token as usize].to_string();
     Pubkey::find_program_address(&[b"price_feed", b"pyth-lazer", id.as_bytes()], &ORACLE_PROGRAM).0
@@ -569,10 +706,16 @@ fn finish_battle(
         a.give_back(t.card_a)?;
         b.give_back(t.card_b)?;
     } else {
+        let vs_bot = t.challenger == bot_key();
         let (w, l) = if sa > sb { (a, b) } else { (b, a) };
         let (payout, jackpot_cut, house_cut) = split_pot(t.stake);
-        house.jackpot[c] += jackpot_cut;
-        house.fees[c] += house_cut;
+        // A battle against the Bot never feeds or wins the jackpot, and does not count towards streaks or records.
+        if vs_bot {
+            house.fees[c] += jackpot_cut + house_cut;
+        } else {
+            house.jackpot[c] += jackpot_cut;
+            house.fees[c] += house_cut;
+        }
         w.chips[c] += payout;
         // Winner keeps both cards. A full collection leaves the extra card behind.
         let own = if sa > sb { t.card_a } else { t.card_b };
@@ -581,6 +724,11 @@ fn finish_battle(
         l.escrowed -= 1;
         if w.has_room() {
             w.push(prize)?;
+        }
+        if vs_bot {
+            t.status = Status::Empty;
+            t.challenger = Pubkey::default();
+            return Ok(());
         }
         w.wins += 1;
         w.streak += 1;
@@ -669,6 +817,8 @@ pub enum Status {
     Empty,
     Waiting,
     Live,
+    /// The player asked the Bot to take the seat and the random result has not arrived yet.
+    BotPending,
 }
 
 #[account]
@@ -703,6 +853,120 @@ pub struct House {
 pub struct Config {
     pub usdt_mint: Pubkey,
     pub admin: Pubkey,
+}
+
+
+#[account]
+#[derive(InitSpace)]
+pub struct BotLog {
+    pub owner: Pubkey,
+    pub window_start: i64,
+    pub battles: u8,
+    pub staked: u64,
+    pub total: u16,
+}
+
+#[derive(Accounts)]
+pub struct InitBot<'info> {
+    #[account(mut, address = config.admin @ GameError::NotAdmin)]
+    pub payer: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump)]
+    pub config: Account<'info, Config>,
+    /// CHECK: the Bot's owner address, a PDA with no private key
+    #[account(seeds = [BOT_SEED], bump)]
+    pub bot: UncheckedAccount<'info>,
+    #[account(init, payer = payer, space = 8 + Player::INIT_SPACE, seeds = [PLAYER_SEED, bot.key().as_ref()], bump)]
+    pub bot_player: Account<'info, Player>,
+    #[account(mut, seeds = [VAULT_SEED], bump)]
+    pub vault: SystemAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[delegate]
+#[derive(Accounts)]
+pub struct DelegateBot<'info> {
+    #[account(mut, address = config.admin @ GameError::NotAdmin)]
+    pub payer: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump)]
+    pub config: Account<'info, Config>,
+    /// CHECK: the Bot's owner address
+    #[account(seeds = [BOT_SEED], bump)]
+    pub bot: UncheckedAccount<'info>,
+    /// CHECK: seeds checked
+    #[account(mut, del, seeds = [PLAYER_SEED, bot.key().as_ref()], bump)]
+    pub bot_player: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct InitBotLog<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(init, payer = owner, space = 8 + BotLog::INIT_SPACE, seeds = [BOTLOG_SEED, owner.key().as_ref()], bump)]
+    pub botlog: Account<'info, BotLog>,
+    pub system_program: Program<'info, System>,
+}
+
+#[delegate]
+#[derive(Accounts)]
+pub struct DelegateBotLog<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    /// CHECK: seeds checked
+    #[account(mut, del, seeds = [BOTLOG_SEED, owner.key().as_ref()], bump)]
+    pub botlog: UncheckedAccount<'info>,
+}
+
+#[vrf]
+#[derive(Accounts)]
+pub struct BotChallenge<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, seeds = [TABLE_SEED, payer.key().as_ref()], bump)]
+    pub table: Account<'info, Table>,
+    #[account(mut, seeds = [BOTLOG_SEED, payer.key().as_ref()], bump)]
+    pub botlog: Account<'info, BotLog>,
+    #[account(seeds = [PLAYER_SEED, bot.key().as_ref()], bump)]
+    pub bot_player: Account<'info, Player>,
+    /// CHECK: the Bot's owner address
+    #[account(seeds = [BOT_SEED], bump)]
+    pub bot: UncheckedAccount<'info>,
+    /// CHECK: validated by the VRF program
+    #[account(mut)]
+    pub oracle_queue: UncheckedAccount<'info>,
+}
+
+#[vrf_callback]
+#[derive(Accounts)]
+pub struct BotCallback<'info> {
+    #[account(mut)]
+    pub table: Account<'info, Table>,
+    #[account(mut)]
+    pub bot_player: Account<'info, Player>,
+    /// CHECK: checked against the feed address of each token in read_price
+    pub feed0: UncheckedAccount<'info>,
+    /// CHECK: as above
+    pub feed1: UncheckedAccount<'info>,
+    /// CHECK: as above
+    pub feed2: UncheckedAccount<'info>,
+    /// CHECK: as above
+    pub feed3: UncheckedAccount<'info>,
+    /// CHECK: as above
+    pub feed4: UncheckedAccount<'info>,
+    /// CHECK: as above
+    pub feed5: UncheckedAccount<'info>,
+    /// CHECK: as above
+    pub feed6: UncheckedAccount<'info>,
+    /// CHECK: as above
+    pub feed7: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct BotCancel<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut, seeds = [TABLE_SEED, owner.key().as_ref()], bump)]
+    pub table: Account<'info, Table>,
+    #[account(mut, seeds = [BOTLOG_SEED, owner.key().as_ref()], bump)]
+    pub botlog: Account<'info, BotLog>,
 }
 
 #[derive(Accounts)]
@@ -1091,4 +1355,14 @@ pub enum GameError {
     BadCrank,
     #[msg("wrong player account")]
     BadPlayer,
+    #[msg("the Bot only plays SOL tables")]
+    BotSolOnly,
+    #[msg("the Bot only plays Bronze and Silver tables")]
+    BotStake,
+    #[msg("the Bot is out of chips or cards right now")]
+    BotBusy,
+    #[msg("you have reached your limit for battles against the Bot")]
+    BotLimit,
+    #[msg("no Bot request is waiting")]
+    NotPending,
 }

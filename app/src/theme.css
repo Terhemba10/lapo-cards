@@ -250,10 +250,19 @@ button.card-btn:focus-visible { outline: 2px solid var(--pink2); outline-offset:
 .listing-foot { display: grid; gap: 4px; justify-items: stretch; text-align: center; }
 .listing-foot .btn { width: 100%; }
 .hist { margin: 0 0 10px; padding-left: 18px; color: var(--mute); font-size: 14px; display: grid; gap: 4px; overflow-wrap: anywhere; }
-.modal-back { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: rgba(6, 8, 18, .72); backdrop-filter: blur(3px); }
-.modal { width: min(420px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 20px; display: grid; gap: 10px; }
+.modal-back { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(6, 8, 18, .72); backdrop-filter: blur(3px); }
+.modal { width: min(420px, 100%); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); background: var(--panel); border: 1px solid var(--line); border-radius: 20px; display: flex; flex-direction: column; overflow: hidden; }
+.modal.flow { width: min(520px, 100%); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 14px 10px 20px; border-bottom: 1px solid var(--line); flex: none; }
+.modal-head h2 { margin: 0; font-size: 20px; }
+.modal-body { padding: 14px 20px 20px; display: grid; gap: 10px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.x { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+.x:disabled { opacity: .4; cursor: not-allowed; }
+html.lock, html.lock body { overflow: hidden; overscroll-behavior: none; }
+.res-x { position: absolute; top: 10px; right: 10px; z-index: 2; }
+.res-in { margin: auto; padding: 16px 12px; }
 .modal .wal { justify-content: flex-start; width: 100%; }
-#layer .result { position: fixed; z-index: 60; }
+#layer .result { position: fixed; z-index: 60; display: flex; overflow-y: auto; overscroll-behavior: contain; }
 .jackpot-hero { display: flex; gap: 24px; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 24px 28px; border-radius: 24px; border: 1px solid rgba(255, 200, 61, .4);
   background: radial-gradient(500px 240px at 20% 0%, rgba(255, 200, 61, .22), transparent 70%), linear-gradient(135deg, #2a2340, #161b36); }
 .jp { font-size: clamp(40px, 8vw, 72px); font-weight: 900; color: var(--gold); line-height: 1; text-shadow: 0 6px 30px rgba(255, 200, 61, .35); }
@@ -279,9 +288,9 @@ button.card-btn:focus-visible { outline: 2px solid var(--pink2); outline-offset:
 .sw button.on::after { transform: translateX(18px); background: #fff; }
 
 /* pack reveal */
-.pk { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(6, 8, 20, .97); padding: 12px; animation: pk-in .2s ease-out; }
+.pk { position: fixed; inset: 0; z-index: 60; display: flex; overflow-y: auto; overscroll-behavior: contain; background: rgba(6, 8, 20, .97); padding: 12px; animation: pk-in .2s ease-out; }
 @keyframes pk-in { from { opacity: 0 } }
-.pk-box { width: min(560px, 100%); text-align: center; position: relative; }
+.pk-box { width: min(560px, 100%); text-align: center; position: relative; margin: auto; }
 .pk-msg { margin: 0 0 14px; font-weight: 800; font-size: 18px; min-height: 1.5em; }
 .pk-failed .pk-msg { color: var(--gold); font-weight: 600; font-size: 16px; line-height: 1.4; }
 .pk-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; transition: opacity .4s; }
