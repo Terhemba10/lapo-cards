@@ -7,6 +7,7 @@ import { base } from "./chain";
 
 /** `?seat=2` gives a second player in the same browser. */
 export const seat = new URLSearchParams(location.search).get("seat") === "2" ? "2" : "1";
+// The key keeps its original name so wallets saved before the rename still load.
 const STORE = `pinkslips-devnet-wallet-${seat}`;
 
 export function gameWallet(): Keypair {

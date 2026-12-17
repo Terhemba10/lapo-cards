@@ -1,4 +1,4 @@
-# Pink Slips test results, 17 Dec 2026 (devnet only)
+# Lapo test results, 17 Dec 2026 (devnet only; the app was then named Pink Slips)
 
 Site: https://pink-slips-phi.vercel.app
 Program: `FumJ9JdqKD2LoVM1uP85dFtNZWwrdyeepvAanFWDNaft`
