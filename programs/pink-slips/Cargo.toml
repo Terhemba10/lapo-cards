@@ -21,4 +21,5 @@ custom-panic = []
 [dependencies]
 anchor-lang = { version = "=1.0.2", features = ["init-if-needed"] }
 anchor-spl = "=1.0.2"
-ephemeral-rollups-sdk = { version = "0.18", features = ["anchor", "vrf"] }
+ephemeral-rollups-sdk = { version = "0.18", features = ["anchor", "vrf", "crank"] }
+hydra-api = { version = "=0.2.2", features = ["cpi-native", "ephemeral"] }

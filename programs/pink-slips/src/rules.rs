@@ -9,8 +9,60 @@ pub const TABLE_STAKES: [u64; 3] = [50, 200, 1_000]; // Bronze, Silver, Gold
 pub const RAKE_BPS: u64 = 500; // 5% of the pot
 pub const JACKPOT_SHARE_BPS: u64 = 8_000; // 80% of the rake
 pub const JACKPOT_STREAK: u8 = 5;
+/// Battles started before the slot-based timer used seconds. They still settle the old way.
 pub const BATTLE_SECONDS: i64 = 60;
 pub const SETTLE_WINDOW: i64 = 15;
+
+/// A battle lasts this many rollup slots: 60 s at the roughly 10 ms slot time measured on devnet-as
+/// (the slot time drifts, so it is about 56 to 63 s).
+pub const BATTLE_SLOTS: u64 = 6_000;
+/// A fair end price is a feed update written in the 30 slots (about 0.3 s) from the end slot.
+/// The slowest feeds (BONK, DOGE, WIF, JUP) update about every 20 slots and never more than 22 slots apart,
+/// so every window holds at least one update.
+pub const FAIR_WINDOW_SLOTS: u64 = 30;
+/// The crank fires from the end slot, every 3 slots, 13 times (it covers the window and then refunds).
+pub const CRANK_INTERVAL_SLOTS: u64 = 3;
+pub const CRANK_RUNS: u64 = 13;
+/// The fuel account must keep this much beyond its own rent. A crank costs about 9,300 lamports.
+pub const CRANK_RENT_RESERVE: u64 = 30_000;
+/// `ends_at` with this bit set is the end slot. Without it, `ends_at` is unix seconds (a battle started before the upgrade).
+pub const SLOT_DEADLINE: i64 = 1 << 62;
+
+pub fn slot_deadline(end_slot: u64) -> i64 {
+    SLOT_DEADLINE | end_slot as i64
+}
+
+pub fn deadline_slot(ends_at: i64) -> Option<u64> {
+    (ends_at & SLOT_DEADLINE != 0).then(|| (ends_at & !SLOT_DEADLINE) as u64)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The timer is still running.
+    TooEarly,
+    /// The timer ended, but a feed has not published its first update since then.
+    NoPriceYet,
+    /// Both feeds have an update inside the window: score the battle.
+    Score,
+    /// The window closed without both prices: give both stakes and cards back.
+    Refund,
+}
+
+/// Decides a battle from slots only, so it does not depend on who asks or on a clock they could pick.
+/// `update_a` and `update_b` are the slots of the latest update of each side's price feed.
+pub fn outcome(now: u64, end: u64, update_a: u64, update_b: u64) -> Outcome {
+    if now < end {
+        return Outcome::TooEarly;
+    }
+    let fair = |u: u64| u >= end && u < end + FAIR_WINDOW_SLOTS;
+    if fair(update_a) && fair(update_b) {
+        Outcome::Score
+    } else if now >= end + FAIR_WINDOW_SLOTS {
+        Outcome::Refund
+    } else {
+        Outcome::NoPriceYet
+    }
+}
 /// Market listings a player can have at once, and the allowed price in chips.
 pub const MARKET_SLOTS: u8 = 4;
 pub const MIN_PRICE: u64 = 20; // the smallest price with a fee of at least 1 chip
@@ -111,6 +163,49 @@ mod tests {
     #[test]
     fn down_calls_win_when_price_falls() {
         assert!(score(100_000, 99_000, false, 0) > score(100_000, 99_000, true, 0));
+    }
+
+    #[test]
+    fn slot_deadlines_do_not_look_like_unix_seconds() {
+        let end = 1_352_900_000u64;
+        assert_eq!(deadline_slot(slot_deadline(end)), Some(end));
+        assert_eq!(deadline_slot(1_797_500_000), None); // a battle started before the upgrade
+        assert_eq!(deadline_slot(0), None);
+    }
+
+    #[test]
+    fn nobody_can_settle_before_the_end_slot() {
+        assert_eq!(outcome(99, 100, 100, 100), Outcome::TooEarly);
+    }
+
+    #[test]
+    fn the_price_is_the_first_update_window_whoever_asks() {
+        // both feeds updated inside the window: score, at any moment of the window
+        for now in 100..130 {
+            assert_eq!(outcome(now, 100, 100.max(now - 2), 101), Outcome::Score);
+        }
+        // an update from before the end slot is not a fair price: wait for the next one
+        assert_eq!(outcome(105, 100, 99, 104), Outcome::NoPriceYet);
+        assert_eq!(outcome(100, 100, 100, 95), Outcome::NoPriceYet);
+    }
+
+    #[test]
+    fn a_late_or_missing_price_refunds_instead_of_letting_anyone_choose() {
+        // an update written after the window closed is not accepted
+        assert_eq!(outcome(130, 100, 130, 130), Outcome::Refund);
+        assert_eq!(outcome(500, 100, 499, 499), Outcome::Refund);
+        // a feed that stopped updating
+        assert_eq!(outcome(130, 100, 100, 90), Outcome::Refund);
+        // the last slot of the window still scores
+        assert_eq!(outcome(129, 100, 129, 129), Outcome::Score);
+    }
+
+    #[test]
+    fn the_window_is_longer_than_the_slowest_feeds_gap() {
+        // measured on devnet-as: the slowest feeds update at most 22 slots apart
+        assert!(FAIR_WINDOW_SLOTS > 22);
+        // the crank keeps firing until the window has closed, so it can refund
+        assert!(CRANK_RUNS * CRANK_INTERVAL_SLOTS >= FAIR_WINDOW_SLOTS + CRANK_INTERVAL_SLOTS);
     }
 
     #[test]

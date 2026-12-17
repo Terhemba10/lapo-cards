@@ -1,0 +1,16 @@
+12:15:12 mode idle: 2 pairs, 2 rounds, 4 wallets
+12:15:24 wallets set up; opening packs
+12:15:32 packs opened
+12:16:42 round 1 pair 0: refund or draw; settled by settle call in slot 1353336772 = end slot +343 (~3430 ms); none  tx 2qk7wcFZBg7X…
+12:16:42 round 1 pair 1: refund or draw; settled by settle call in slot 1353336879 = end slot +453 (~4530 ms); none  tx ZoL1TFsKKd39…
+12:17:49 round 2 pair 0: refund or draw; settled by settle call in slot 1353343606 = end slot +147 (~1470 ms); none  tx 23n5H37E5Kxo…
+12:17:49 round 2 pair 1: refund or draw; settled by settle call in slot 1353343604 = end slot +140 (~1400 ms); none  tx 4HVDbFRZyPSM…
+12:17:49 SUMMARY mode idle: 4 battles, 4 settled on chain, 0 not settled
+12:17:49   by crank 0, by a settle call 4
+12:17:49   outcomes: creator won 0, challenger won 0, refund or draw 4
+12:17:49   slots after the end slot: min 140 p50 343 p90 453 max 453  (about 1400 to 4530 ms)
+12:17:49   signatures: 2qk7wcFZBg7X4B5qgJ46rY3wzbdnqGuEn7T1h14c4QKcDWeJzYZEhXZgW66goM9wLJY37tRdPxC57qRJbCJwTDVr ZoL1TFsKKd3951YjwxBFobrx279YozSAv7KJ9HRXhxE2kifJYw4zWwD9TBS2F2Hh3dawRFazNcN2qGgH51MMA76 23n5H37E5KxoM2jnwVYLasYqp6y2SmpGzqxVs8fEZg4aeWm2AsJ38JnGCYMNyGfGjMPx5e366k5MY6VAC8w9wbQU 4HVDbFRZyPSM8YbNMctfTuRrFTSLrSbo1jjyvxvGDw2nFY68qpF1VHZib7TE9E8ea89DEEBNhqW2HoUfVKe46TbT
+12:17:56 wrap up CFuU3yuurwmn… returned
+12:18:04 wrap up BNb9zToBfuBW… returned
+12:18:12 wrap up CP5CTzRc3QLa… returned
+12:18:21 wrap up 8Eych9stAs4c… returned

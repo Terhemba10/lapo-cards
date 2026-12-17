@@ -144,3 +144,20 @@ ok  bob: cash out SOL and USDT  53sta237z38KYZUKKi26cc8hmuBcCu97Wuks5igFUJEtRXKc
 ok  bob: return leftover SOL  3zWSHvYLNZWxh6F9HDjUetxy8RRrr25CSBycWdGdWvGJ4g67VHvpAz3C5SxtU1kZWqJmPLkAPtXLhEJnCL5GPNud
 29 checks passed
 ```
+
+## Settle timing upgrade (crank), 17 Dec 2026
+
+Raw logs with every transaction signature are in `docs/test-logs/`.
+
+| Test | Result |
+|---|---|
+| 24 battles settled by the scheduled crank (`crank-24-battles.log`) | **24 of 24 settled by the crank, 0 refunds, 0 hand settles.** Delay after the end slot: 28 to 37 slots (about 0.28 to 0.37 s): 1 at 28, 4 at 31 to 34, 19 at 37. The crank was scheduled about 2.1 s after each challenge. Winners: 13 creator, 11 challenger. |
+| Hand settling with no crank (`manual-settle.log`) | 6 of 6 battles ended in a refund; the settle call landed 35 to 87 slots after the end slot, past the fair window. This is why the crank matters. |
+| Nobody settles (`idle-refund.log`) | 4 of 4 refunded by the first caller, 140 to 453 slots after the end slot. |
+| 5-win jackpot under the crank rule (`jackpot-crank-rule.log`) | **PASS** on the first attempt: five straight wins (streak 1, 2, 3, 4, then reset to 0), jackpot 516 to 0, winner gained 565 chips = payout 95 + jackpot 516 + this battle's cut 4 - 50 stake. The test makes the winner certain with a higher-rarity card of the same token, both calling UP; every battle was settled by the crank in 57 to 58 s. |
+| Live site, both browsers closed | A battle between two accounts that joined before the upgrade was challenged in a browser, which scheduled the crank; both pages were then closed. About 80 s later the chain showed the battle settled (winner paid, both tables empty). |
+| Live site, market | A pre-upgrade account listed a card and another pre-upgrade account bought it: both succeeded. |
+| Live site, Get chips with a stuck player | An account on the floor with an open table and an active listing was walked through: both blockers named, cancelled by button, then leave floor and buy 500 chips (about 10 s), chips 350 to 900. |
+| Live site, pack opening | Real VRF packs on devnet, highlight stops on the real card, flips, shows rarity and bonus (about 4.4 s from press to flip). |
+
+Older results above were measured under the old 15-second settle rule. The earlier jackpot pass used that rule's timing limit; the table above replaces it.

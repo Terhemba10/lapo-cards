@@ -12,10 +12,11 @@ Eight token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP), each in four rari
 
 1. **Packs.** 100 chips buys one random card, drawn with MagicBlock VRF. True odds: Common 60 %, Rare 25 %, Epic 12 %, Legendary 3 %, and each token is equally likely. There are no fake near-misses.
 2. **Tables.** A player stakes chips (Bronze 50, Silver 200, Gold 1,000) and one card, and calls a token's price up or down. Another player challenges with a card of their own and their own call.
-3. **Battle.** After 60 seconds each side's score is `(price change in their called direction, in basis points) + card bonus`. The better score wins the pot minus 5 % **and keeps both cards**. Equal scores return stakes and cards. If nobody settles within 15 seconds of the timer, both sides are refunded.
+3. **Battle.** A battle lasts 6,000 rollup slots (about 60 seconds). Each side's score is `(price change in their called direction, in basis points) + card bonus`. The better score wins the pot minus 5 % **and keeps both cards**. Equal scores return stakes and cards. A MagicBlock crank settles the battle at the timer, so the winner does not depend on who presses settle or when. If no fair end price exists, both sides are refunded.
 4. **Jackpot.** 80 % of every 5 % fee (and all pack money) feeds a jackpot per currency. Win five battles in a row and you take it.
 5. **Market.** List a card for chips, cancel, or buy. The same 5 % fee applies, the seller sees what they will receive before listing, and a buyer only ever pays the price they saw.
-6. **Cashier.** Chips are bought and cashed out with devnet SOL (500 chips = 0.05 SOL) or a test USDT (1 USDT = 100 chips). The two balances never mix.
+6. **Cashier.** Chips are bought and cashed out with devnet SOL (500 chips = 0.05 SOL) or a test USDT (1 USDT = 100 chips). The two balances never mix. Buying and cashing out need you off the floor, so **Get chips** (shown in the top bar when chips are low, and on the Cashier) walks through the steps: it names anything in the way (an open table, a listing, a battle, a pending pack), gives a button to fix each, cancels nothing without a click, leaves the floor, buys, and then offers to re-enter. The Cashier shows the connected wallet, the game wallet and the chips as three separate balances.
+7. **Pack opening.** All 8 token cards appear and a highlight runs while the VRF result is awaited, then slows on a fixed schedule and stops on the real card, which grows and flips to show rarity and bonus. The timing never depends on the card won, so rare cards get no extra pause and there are no fake near-misses. If no result arrives, no card is shown and the screen says so.
 
 ## How it uses MagicBlock
 
@@ -23,7 +24,8 @@ Eight token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP), each in four rari
 |---|---|---|
 | **Ephemeral Rollup** (`ephemeral-rollups-sdk` 0.18.2) | `delegate_player`, `delegate_table`, `delegate_house`, `delegate_listing`, `leave_floor` | A player's account, their table, the house and market listings are delegated to the rollup (`https://devnet-as.magicblock.app`). Opening tables, challenging, settling, packs and the market run there with no wallet popups and no fees. Leaving the floor commits and undelegates them back to devnet, where chips are bought and cashed out. |
 | **VRF** | `open_pack` / `pack_callback` | The pack asks the VRF queue for randomness; the callback picks the token and rarity from the random bytes without modulo bias (`unbiased_roll`). The app links both the request and the callback so a draw can be checked. |
-| **Live price oracle** (Pyth Lazer feeds on the rollup) | `challenge`, `settle` | The start price is read when a player challenges and the end price when the battle settles. Feed accounts are checked against the table, and prices published more than 30 seconds earlier are rejected. |
+| **Live price oracle** (Pyth Lazer feeds on the rollup) | `challenge`, `settle`, `crank_settle` | The start price is read when a player challenges. The end price is the first oracle update whose slot falls in the 30 slots (about 0.3 s) after the battle's end slot. Feed accounts are checked against the table. If either feed has no update in that window, the battle is refunded. |
+| **Scheduled crank** (Hydra, `ephemeral-rollups-sdk` feature `crank`) | `schedule_settle` | Right after a challenge, either browser sends `schedule_settle`. It asks MagicBlock's crank to call `crank_settle` from the end slot, every 3 slots, up to 13 times, paid from a small program-owned fuel account. It is a separate step because a failing crank call cannot be caught on Solana, so it would take the challenge with it; if scheduling fails, the challenge still stands and the battle is refunded. |
 
 All game rules live in `programs/pink-slips/src/rules.rs` (unit tested), and the web app mirrors the same maths in `app/src/rules.ts`.
 
@@ -85,7 +87,8 @@ See [docs/TEST-RESULTS.md](docs/TEST-RESULTS.md) for every result and signature.
 - Rule unit tests: 7 of 7 pass.
 - Two-wallet end-to-end: 29 of 29 pass. Market tests on the rollup: 25 of 25 pass.
 - Score maths against real battles: in four real devnet battles with mixed tokens, rarities and calls, the winner computed by `app/src/rules.ts` matched the program's result every time. Details in the test results.
-- 5-win jackpot payout on the test-USDT table: **passed** on devnet. Five straight wins took a 284-chip jackpot to 0, paid it to the winner and reset the streak (signatures in the test results). To force five wins the test used the settle-timing limit below, and it took seven attempts because a loss resets the streak.
+- 5-win jackpot payout on the test-USDT table, **under the crank rule**: passed on devnet on the first attempt. Five straight wins took a 516-chip jackpot to 0 and paid the winner 565 chips (payout 95 + jackpot 516 + this battle's cut 4 - 50 stake). Card rarity made the winner certain. See `docs/test-logs/jackpot-crank-rule.log`.
+- Crank settle: 24 of 24 battles settled by the crank 0.28 to 0.37 s after the end slot, no refunds. With no crank, 6 of 6 hand-settled battles ended in refunds, and 4 of 4 idle battles were refunded by the first caller. Details in the test results.
 - Live site (https://lapocards.vercel.app), two browsers: join, buy chips (SOL), enter the floor, VRF pack (double click opens one), open / cancel / reopen a table, challenge, refresh mid-battle, battle with a winner, late refund (double click, one transaction), market list / cancel / buy (double click, one purchase), leave, cash out, withdraw, rejected wallet request (with a SIMULATED wallet), phone width 375 px on every page.
 - **Not yet tested with a real Phantom (or other browser-wallet) extension.** The connect / send / withdraw path is tested only with a simulated wallet that rejects the signature. That test is planned with the project owner.
 
@@ -93,10 +96,11 @@ See [docs/TEST-RESULTS.md](docs/TEST-RESULTS.md) for every result and signature.
 
 Please read these; they are real.
 
-- **Settle timing.** The end price is read when someone settles, anywhere in the 15 seconds after the timer. Whoever settles can choose a favourable moment inside that window. The jackpot test uses exactly this to win deterministically. A production version would fix the end price at the timer (for example from an oracle price at a given time).
+- **Settle timing: the gap is smaller, not gone.** A scheduled crank settles at the end slot and the end price must come from an oracle update in the following 30 slots (about 0.3 s), so nobody can wait for a better price. Still true: (1) if the crank does not run, a player can settle by hand, and inside that 0.3 s window they could pick between the few oracle updates in it. Measured on devnet, the price moves inside such a window by under 0.3 bp at the median, about 1 to 3 bp at the 99th percentile and up to about 9 bp at the worst. (2) The end price is the first update in the window, not the price at the exact timer. (3) A battle lasts 6,000 slots, and slot time drifts about 10 %, so it lasts roughly 56 to 63 seconds. (4) The crank is MagicBlock's public Hydra cranker; if it is down, battles end in refunds. (5) The fuel account that pays for cranks holds 0.1 SOL, enough for about 10,000 battles; refilling needs it to be undelegated and delegated again.
+- **Hand settling mostly refunds.** Measured with no crank: 6 of 6 hand-settled battles ended in a refund, because a settle call arrives 35 to 87 slots (0.35 to 0.87 s) after the end slot, after the fair window has closed. The app still tries, but the crank is what makes battles settle.
 - **Jackpot farming.** One person with two wallets can pass wins between them to reach five in a row. There is no identity check, and this is a hackathon game on devnet.
 - **Challenger sees the table.** The challenger sees the creator's card and call before choosing theirs.
-- **Nobody settles, both refunded.** There is no crank. If both browsers are closed for more than 15 seconds after the timer, anyone can still settle, but the result is a refund of both stakes and cards.
+- **Battles started before the upgrade.** The program keeps the old 15-second rule for any battle that began before the crank upgrade, so existing accounts keep working.
 - **VRF pending.** If the VRF callback never arrives, the player stays in "pack pending" and cannot open another pack or leave the floor.
 - **Rounding.** A 20-chip sale gives the jackpot 0 and the house 1 chip (80 % of a 1-chip fee rounds down).
 - **Listings stay delegated.** A listing account stays on the rollup after its owner leaves the floor.
@@ -105,6 +109,16 @@ Please read these; they are real.
 - **Full collections.** A player holds at most 16 cards (including cards listed or in a battle). A winner with a full collection leaves the extra card behind.
 - **Devnet only.** Nothing here touches mainnet or real money. Practice mode is labelled SIMULATED.
 - **Old address.** https://pink-slips-phi.vercel.app still works. Its game wallets are separate (they are saved per web address), so nothing there carries over to Lapo Cards; cash out on the old site first if you used it.
+
+## Sound
+
+Everything you hear is generated in the browser with the Web Audio API in `app/src/audio.ts` and `app/src/packfx.ts`. There are **no audio files** and no third-party sounds, so there is nothing to license. The speaker button in the top bar has separate Music and Effects switches, remembered in the browser. Sound starts after your first click or tap (browsers block it before that).
+
+| Sound | Source |
+|---|---|
+| Battle music (soft pad and arpeggio, very quiet, fades in and out, battles only) | synthesized in code, original |
+| Card flip, pack shuffle, stake, up and down calls, tick, win, loss, refund, jackpot, market sale | synthesized in code, original |
+| Pack opening: rising hum while waiting, tick on each jump, reveal fanfare (bigger for rarer cards) | synthesized in code, original |
 
 ## Credits
 

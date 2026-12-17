@@ -5,12 +5,15 @@ use anchor_spl::token::{self, Mint, MintTo, Token, TokenAccount, TransferChecked
 use ephemeral_rollups_sdk::{
     anchor::{commit, delegate, ephemeral, vrf, vrf_callback},
     cpi::DelegateConfig,
+    crank::hydra::{ephemeral as hydra_cpi, find_ephemeral_crank_pda, CreateArgs},
     ephem::MagicIntentBundleBuilder,
     vrf::{
         instructions::{create_request_randomness_ix, RequestRandomnessParams},
         types::SerializableAccountMeta,
     },
 };
+
+use hydra_api::instruction::{SchedMeta, ScheduledIx};
 
 pub mod rules;
 use rules::*;
@@ -24,6 +27,11 @@ pub const VAULT_SEED: &[u8] = b"vault";
 pub const CONFIG_SEED: &[u8] = b"config";
 pub const FAUCET_SEED: &[u8] = b"faucet";
 pub const LISTING_SEED: &[u8] = b"listing";
+pub const FUEL_SEED: &[u8] = b"fuel";
+/// MagicBlock's rollup crank program (Hydra), its rent vault and the magic program.
+pub const HYDRA_PROGRAM: Pubkey = pubkey!("eHyd5BU8QffvHi4GnXwxrK4WpS7pM2x9UGKHBWii7mf");
+pub const HYDRA_VAULT: Pubkey = pubkey!("MagicVau1t999999999999999999999999999999999");
+pub const MAGIC_PROGRAM: Pubkey = pubkey!("Magic11111111111111111111111111111111111111");
 /// 100 test USDT (6 decimals) per faucet call.
 pub const FAUCET_AMOUNT: u64 = 100_000_000;
 pub const ORACLE_PROGRAM: Pubkey = pubkey!("PriCems5tHihc6UDXDjzjeawomAwBduWMGAi8ZUjppd");
@@ -292,68 +300,114 @@ pub mod pink_slips {
         t.card_b = p.take(card)?;
         t.up_b = up;
         t.challenger = ctx.accounts.owner.key();
-        let now = Clock::get()?.unix_timestamp;
+        let clock = Clock::get()?;
+        let now = clock.unix_timestamp;
         t.start_a = read_price(&ctx.accounts.feed_a, t.card_a.token, now)?;
         t.start_b = read_price(&ctx.accounts.feed_b, t.card_b.token, now)?;
-        t.ends_at = now + BATTLE_SECONDS;
+        // The timer is counted in rollup slots, so the end price can be fixed to the slot the battle ends in.
+        t.ends_at = slot_deadline(clock.slot + BATTLE_SLOTS);
         t.status = Status::Live;
         Ok(())
     }
 
-    /// Anyone may settle once the timer ends. Too late and both sides are refunded,
-    /// so nobody can sit and wait for a price they like.
+    /// Anyone may settle once the timer ends. The end price is a feed update written in the
+    /// 30 slots after the end slot, so it does not depend on who settles or when. If no such
+    /// update is there when the window closes, both sides are refunded.
     pub fn settle(ctx: Context<Settle>) -> Result<()> {
-        let t = &mut ctx.accounts.table;
-        let a = &mut ctx.accounts.player_a;
-        let b = &mut ctx.accounts.player_b;
-        require!(t.status == Status::Live, GameError::NotLive);
-        let now = Clock::get()?.unix_timestamp;
-        require!(now >= t.ends_at, GameError::TooEarly);
+        let s = ctx.accounts;
+        settle_inner(&mut s.table, &mut s.player_a, &mut s.player_b, &mut s.house, &s.feed_a, &s.feed_b, true)
+    }
 
-        let (sa, sb) = if now > t.ends_at + SETTLE_WINDOW {
-            (0, 0)
-        } else {
-            let end_a = read_price(&ctx.accounts.feed_a, t.card_a.token, now)?;
-            let end_b = read_price(&ctx.accounts.feed_b, t.card_b.token, now)?;
-            (
-                score(t.start_a, end_a, t.up_a, t.card_a.rarity),
-                score(t.start_b, end_b, t.up_b, t.card_b.rarity),
-            )
-        };
-
-        let c = t.currency as usize;
-        if sa == sb {
-            a.chips[c] += t.stake;
-            b.chips[c] += t.stake;
-            a.give_back(t.card_a)?;
-            b.give_back(t.card_b)?;
-        } else {
-            let (w, l) = if sa > sb { (a, b) } else { (b, a) };
-            let (payout, jackpot_cut, house_cut) = split_pot(t.stake);
-            let house = &mut ctx.accounts.house;
-            house.jackpot[c] += jackpot_cut;
-            house.fees[c] += house_cut;
-            w.chips[c] += payout;
-            // Winner keeps both cards. A full collection leaves the extra card behind.
-            let own = if sa > sb { t.card_a } else { t.card_b };
-            let prize = if sa > sb { t.card_b } else { t.card_a };
-            w.give_back(own)?;
-            l.escrowed -= 1;
-            if w.has_room() {
-                w.push(prize)?;
-            }
-            w.wins += 1;
-            w.streak += 1;
-            l.streak = 0;
-            l.losses += 1;
-            if w.streak >= JACKPOT_STREAK {
-                w.chips[c] += house.jackpot[c];
-                house.jackpot[c] = 0;
-                w.streak = 0;
-            }
+    /// The same as `settle`, run by MagicBlock's crank. Where `settle` would fail because it is too early
+    /// or the first price has not arrived yet, this does nothing, so that the crank can try again.
+    pub fn crank_settle(ctx: Context<CrankSettle>) -> Result<()> {
+        let s = ctx.accounts;
+        // The crank keeps firing after the battle is over, when the table no longer names a challenger.
+        if s.table.status != Status::Live {
+            return Ok(());
         }
-        t.status = Status::Empty;
-        t.challenger = Pubkey::default();
+        let (expected, _) = Pubkey::find_program_address(&[PLAYER_SEED, s.table.challenger.as_ref()], &ID);
+        require_keys_eq!(s.player_b.key(), expected, GameError::BadPlayer);
+        settle_inner(&mut s.table, &mut s.player_a, &mut s.player_b, &mut s.house, &s.feed_a, &s.feed_b, false)
+    }
+
+    /// Anyone may schedule the crank that settles a live battle at its end slot. It is a separate
+    /// step from `challenge` on purpose: a failing call to the crank program cannot be caught in
+    /// Solana, so it would take the challenge down with it. Without a crank the battle can still be
+    /// settled by hand, or is refunded.
+    pub fn schedule_settle(ctx: Context<ScheduleSettle>) -> Result<()> {
+        let t = &ctx.accounts.table;
+        require!(t.status == Status::Live, GameError::NotLive);
+        let end = deadline_slot(t.ends_at).ok_or(GameError::OldBattle)?;
+        let slot = Clock::get()?.slot;
+        require!(slot < end, GameError::TooLate);
+        // These checks stand in for a failure inside the crank program, which would abort the transaction.
+        require_keys_eq!(ctx.accounts.feed_a.key(), feed_address(t.card_a.token), GameError::BadFeed);
+        require_keys_eq!(ctx.accounts.feed_b.key(), feed_address(t.card_b.token), GameError::BadFeed);
+        let fuel_info = ctx.accounts.fuel.to_account_info();
+        let rent_floor = Rent::get()?.minimum_balance(fuel_info.data_len());
+        require!(fuel_info.lamports() >= rent_floor + CRANK_RENT_RESERVE, GameError::FuelLow);
+        let fuel_key = fuel_info.key();
+        // One crank per battle: the table owner's key with the end slot mixed into its first 8 bytes.
+        let mut seed = t.creator.to_bytes();
+        for (i, byte) in end.to_le_bytes().iter().enumerate() {
+            seed[i] ^= byte;
+        }
+        let (expected, _) = find_ephemeral_crank_pda(&fuel_key.to_bytes(), &seed);
+        require_keys_eq!(ctx.accounts.crank.key(), Pubkey::new_from_array(expected.to_bytes()), GameError::BadCrank);
+
+        let data = anchor_lang::InstructionData::data(&crate::instruction::CrankSettle {});
+        let metas = [
+            SchedMeta::writable(t.key().to_bytes()),
+            SchedMeta::writable(ctx.accounts.player_a.key().to_bytes()),
+            SchedMeta::writable(ctx.accounts.player_b.key().to_bytes()),
+            SchedMeta::writable(ctx.accounts.house.key().to_bytes()),
+            SchedMeta::readonly(ctx.accounts.feed_a.key().to_bytes()),
+            SchedMeta::readonly(ctx.accounts.feed_b.key().to_bytes()),
+        ];
+        let scheduled = [ScheduledIx { program_id: crate::ID.to_bytes(), metas: &metas, data: &data }];
+        let args = CreateArgs {
+            seed,
+            authority: fuel_key.to_bytes(), // only this program can cancel it
+            start_slot: end,
+            interval_slots: CRANK_INTERVAL_SLOTS,
+            remaining: CRANK_RUNS,
+            priority_tip: 0,
+            cu_limit: 0,
+            scheduled: &scheduled,
+        };
+        let bump = [ctx.accounts.fuel.bump];
+        let seeds: &[&[u8]] = &[FUEL_SEED, &bump];
+        hydra_cpi::create(
+            &fuel_info,
+            &ctx.accounts.crank.to_account_info(),
+            &ctx.accounts.vault.to_account_info(),
+            &ctx.accounts.magic_program.to_account_info(),
+            &args,
+            &[seeds],
+        )?;
+        Ok(())
+    }
+
+    /// Admin only, base layer: the account that pays the rent of the cranks (about 0.0000093 SOL each).
+    pub fn init_fuel(ctx: Context<InitFuel>, lamports: u64) -> Result<()> {
+        ctx.accounts.fuel.bump = ctx.bumps.fuel;
+        transfer(
+            CpiContext::new(
+                ctx.accounts.system_program.key(),
+                Transfer {
+                    from: ctx.accounts.payer.to_account_info(),
+                    to: ctx.accounts.fuel.to_account_info(),
+                },
+            ),
+            lamports,
+        )
+    }
+
+    /// Admin only.
+    pub fn delegate_fuel(ctx: Context<DelegateFuel>) -> Result<()> {
+        ctx.accounts
+            .delegate_fuel(&ctx.accounts.payer, &[FUEL_SEED], config())?;
         Ok(())
     }
 
@@ -433,12 +487,119 @@ fn config() -> DelegateConfig {
     }
 }
 
+fn feed_address(token: u8) -> Pubkey {
+    let id = TOKENS[token as usize].to_string();
+    Pubkey::find_program_address(&[b"price_feed", b"pyth-lazer", id.as_bytes()], &ORACLE_PROGRAM).0
+}
+
+/// A feed's latest price and the rollup slot it was written in (the feed stores it at byte 125).
+fn read_feed(feed: &UncheckedAccount, token: u8) -> Result<(i64, u64)> {
+    require_keys_eq!(feed.key(), feed_address(token), GameError::BadFeed);
+    let data = feed.try_borrow_data()?;
+    require!(data.len() >= 133, GameError::BadFeed);
+    let price = i64::from_le_bytes(data[73..81].try_into().unwrap());
+    let slot = u64::from_le_bytes(data[125..133].try_into().unwrap());
+    require!(price > 0, GameError::StalePrice);
+    Ok((price, slot))
+}
+
+fn settle_inner(
+    t: &mut Table,
+    a: &mut Player,
+    b: &mut Player,
+    house: &mut House,
+    feed_a: &UncheckedAccount,
+    feed_b: &UncheckedAccount,
+    strict: bool,
+) -> Result<()> {
+    // The crank keeps firing after the battle is settled, and then there is nothing to do.
+    if t.status != Status::Live {
+        return if strict { err!(GameError::NotLive) } else { Ok(()) };
+    }
+    let clock = Clock::get()?;
+    let (sa, sb) = match deadline_slot(t.ends_at) {
+        // A battle that started before the slot timer existed: the old seconds rule.
+        None => {
+            if !strict {
+                return Ok(());
+            }
+            let now = clock.unix_timestamp;
+            require!(now >= t.ends_at, GameError::TooEarly);
+            if now > t.ends_at + SETTLE_WINDOW {
+                (0, 0)
+            } else {
+                let end_a = read_price(feed_a, t.card_a.token, now)?;
+                let end_b = read_price(feed_b, t.card_b.token, now)?;
+                (
+                    score(t.start_a, end_a, t.up_a, t.card_a.rarity),
+                    score(t.start_b, end_b, t.up_b, t.card_b.rarity),
+                )
+            }
+        }
+        Some(end) => {
+            let (end_a, slot_a) = read_feed(feed_a, t.card_a.token)?;
+            let (end_b, slot_b) = read_feed(feed_b, t.card_b.token)?;
+            match outcome(clock.slot, end, slot_a, slot_b) {
+                Outcome::TooEarly => return if strict { err!(GameError::TooEarly) } else { Ok(()) },
+                Outcome::NoPriceYet => return if strict { err!(GameError::NoFairPrice) } else { Ok(()) },
+                Outcome::Refund => (0, 0),
+                Outcome::Score => (
+                    score(t.start_a, end_a, t.up_a, t.card_a.rarity),
+                    score(t.start_b, end_b, t.up_b, t.card_b.rarity),
+                ),
+            }
+        }
+    };
+    finish_battle(t, a, b, house, sa, sb)
+}
+
+/// Pays out a scored battle, or gives everything back when the scores are equal.
+fn finish_battle(
+    t: &mut Table,
+    a: &mut Player,
+    b: &mut Player,
+    house: &mut House,
+    sa: i64,
+    sb: i64,
+) -> Result<()> {
+    let c = t.currency as usize;
+    if sa == sb {
+        a.chips[c] += t.stake;
+        b.chips[c] += t.stake;
+        a.give_back(t.card_a)?;
+        b.give_back(t.card_b)?;
+    } else {
+        let (w, l) = if sa > sb { (a, b) } else { (b, a) };
+        let (payout, jackpot_cut, house_cut) = split_pot(t.stake);
+        house.jackpot[c] += jackpot_cut;
+        house.fees[c] += house_cut;
+        w.chips[c] += payout;
+        // Winner keeps both cards. A full collection leaves the extra card behind.
+        let own = if sa > sb { t.card_a } else { t.card_b };
+        let prize = if sa > sb { t.card_b } else { t.card_a };
+        w.give_back(own)?;
+        l.escrowed -= 1;
+        if w.has_room() {
+            w.push(prize)?;
+        }
+        w.wins += 1;
+        w.streak += 1;
+        l.streak = 0;
+        l.losses += 1;
+        if w.streak >= JACKPOT_STREAK {
+            w.chips[c] += house.jackpot[c];
+            house.jackpot[c] = 0;
+            w.streak = 0;
+        }
+    }
+    t.status = Status::Empty;
+    t.challenger = Pubkey::default();
+    Ok(())
+}
+
 /// Reads a MagicBlock oracle feed, checking it is the feed for this token.
 fn read_price(feed: &UncheckedAccount, token: u8, now: i64) -> Result<i64> {
-    let id = TOKENS[token as usize].to_string();
-    let (expected, _) =
-        Pubkey::find_program_address(&[b"price_feed", b"pyth-lazer", id.as_bytes()], &ORACLE_PROGRAM);
-    require_keys_eq!(feed.key(), expected, GameError::BadFeed);
+    require_keys_eq!(feed.key(), feed_address(token), GameError::BadFeed);
     let data = feed.try_borrow_data()?;
     require!(data.len() >= 101, GameError::BadFeed);
     let price = i64::from_le_bytes(data[73..81].try_into().unwrap());
@@ -524,6 +685,7 @@ pub struct Table {
     pub up_b: bool,
     pub start_a: i64,
     pub start_b: i64,
+    /// The end slot with `SLOT_DEADLINE` set, or unix seconds for a battle that started before the slot timer.
     pub ends_at: i64,
 }
 
@@ -735,6 +897,86 @@ pub struct Settle<'info> {
     pub feed_b: UncheckedAccount<'info>,
 }
 
+/// The accounts of `crank_settle`. Player B is checked in the handler while the battle is live: once it is over
+/// the table no longer names a challenger, and the late firings of the crank must end quietly.
+#[derive(Accounts)]
+pub struct CrankSettle<'info> {
+    #[account(mut, seeds = [TABLE_SEED, table.creator.as_ref()], bump)]
+    pub table: Account<'info, Table>,
+    #[account(mut, seeds = [PLAYER_SEED, table.creator.as_ref()], bump)]
+    pub player_a: Account<'info, Player>,
+    #[account(mut)]
+    pub player_b: Account<'info, Player>,
+    #[account(mut, seeds = [HOUSE_SEED], bump = house.bump)]
+    pub house: Account<'info, House>,
+    /// CHECK: address checked in read_feed
+    pub feed_a: UncheckedAccount<'info>,
+    /// CHECK: address checked in read_feed
+    pub feed_b: UncheckedAccount<'info>,
+}
+
+/// Pays for the cranks. A new account type, so existing accounts are unchanged.
+#[account]
+#[derive(InitSpace)]
+pub struct Fuel {
+    pub bump: u8,
+}
+
+#[derive(Accounts)]
+pub struct InitFuel<'info> {
+    #[account(mut, address = config.admin @ GameError::NotAdmin)]
+    pub payer: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump)]
+    pub config: Account<'info, Config>,
+    #[account(init, payer = payer, space = 8 + Fuel::INIT_SPACE, seeds = [FUEL_SEED], bump)]
+    pub fuel: Account<'info, Fuel>,
+    pub system_program: Program<'info, System>,
+}
+
+#[delegate]
+#[derive(Accounts)]
+pub struct DelegateFuel<'info> {
+    #[account(mut, address = config.admin @ GameError::NotAdmin)]
+    pub payer: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump)]
+    pub config: Account<'info, Config>,
+    /// CHECK: seeds checked
+    #[account(mut, del, seeds = [FUEL_SEED], bump)]
+    pub fuel: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct ScheduleSettle<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, seeds = [FUEL_SEED], bump = fuel.bump)]
+    pub fuel: Account<'info, Fuel>,
+    #[account(seeds = [TABLE_SEED, table.creator.as_ref()], bump)]
+    pub table: Account<'info, Table>,
+    #[account(seeds = [PLAYER_SEED, table.creator.as_ref()], bump)]
+    pub player_a: Account<'info, Player>,
+    #[account(seeds = [PLAYER_SEED, table.challenger.as_ref()], bump)]
+    pub player_b: Account<'info, Player>,
+    #[account(seeds = [HOUSE_SEED], bump = house.bump)]
+    pub house: Account<'info, House>,
+    /// CHECK: address checked against the card's token
+    pub feed_a: UncheckedAccount<'info>,
+    /// CHECK: address checked against the card's token
+    pub feed_b: UncheckedAccount<'info>,
+    /// CHECK: derived from the fuel account and the battle, checked in the handler
+    #[account(mut)]
+    pub crank: UncheckedAccount<'info>,
+    /// CHECK: the crank program's rent vault
+    #[account(mut, address = HYDRA_VAULT)]
+    pub vault: UncheckedAccount<'info>,
+    /// CHECK: the magic program
+    #[account(address = MAGIC_PROGRAM)]
+    pub magic_program: UncheckedAccount<'info>,
+    /// CHECK: the crank program, needed for the call
+    #[account(address = HYDRA_PROGRAM)]
+    pub hydra_program: UncheckedAccount<'info>,
+}
+
 /// One listing slot. A new account type, so existing accounts are unchanged.
 #[account]
 #[derive(InitSpace)]
@@ -837,4 +1079,16 @@ pub enum GameError {
     BadPrice,
     #[msg("unknown listing slot")]
     BadSlot,
+    #[msg("no end price has been published since the timer ended")]
+    NoFairPrice,
+    #[msg("the crank fuel account is low")]
+    FuelLow,
+    #[msg("this battle started before the slot timer and has no crank")]
+    OldBattle,
+    #[msg("the timer already ended")]
+    TooLate,
+    #[msg("wrong crank account")]
+    BadCrank,
+    #[msg("wrong player account")]
+    BadPlayer,
 }
