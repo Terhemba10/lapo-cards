@@ -207,4 +207,4 @@ Cost of these tests: pack money goes to the jackpot. I won it back with the 5-wi
 
 ## Refund rate rerun (17 Dec 2026)
 
-`scripts/crank-battles.mjs 4 5 crank` on the live program after the pack upgrade: **18 battles, all settled by the crank, 0 refunds**, 31 to 37 slots after the end slot (`docs/test-logs/crank-18-battles-after-packs.log`). Two earlier runs: 24/24. By hand through the website (two browsers, share link): **3 battles, 1 refund** (no fair end price arrived in time). So the gap is smaller, not gone: about 1 in 45 battles refunded in scripted runs, 1 in 3 in my hand test. Refunds return both stakes and cards.
+`scripts/crank-battles.mjs 4 5 crank` on the live program after the pack upgrade: **18 battles, all settled by the crank, 0 refunds**, 31 to 37 slots after the end slot (`docs/test-logs/crank-18-battles-after-packs.log`). Two earlier runs: 24/24. By hand through the website (two browsers, share link): **3 battles, 1 refund** (no fair end price arrived in time). So the gap is smaller, not gone: no refunds in 42 scripted battles, and 1 refund in 3 in my small hand test. Refunds return both stakes and cards.
