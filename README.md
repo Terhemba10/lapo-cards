@@ -148,4 +148,4 @@ Everything you hear is generated in the browser with the Web Audio API in `app/s
 
 ## Credits
 
-Original card art and interface by this project. Music in the demo video (when made): "The Feeling" by AgusAlvarez & Luke Bergs, from freetouse.com, used under the Free To Use licence.
+Licence: MIT (see `LICENSE`). Original card art and interface by this project. Music in the demo video (when made): "The Feeling" by AgusAlvarez & Luke Bergs, from freetouse.com, used under the Free To Use licence.
