@@ -42,6 +42,10 @@ export const pda = {
   player: (owner: PublicKey) => seeds(text("player"), owner.toBytes()),
   table: (owner: PublicKey) => seeds(text("table"), owner.toBytes()),
   fuel: () => seeds(text("fuel")),
+  /** The Bot's owner address: a PDA of the program, so it has no private key. */
+  bot: () => seeds(text("bot")),
+  botPlayer: () => seeds(text("player"), seeds(text("bot")).toBytes()),
+  botlog: (owner: PublicKey) => seeds(text("botlog"), owner.toBytes()),
 };
 
 // MagicBlock's crank program on the rollup (Hydra), its rent vault, and the magic program.

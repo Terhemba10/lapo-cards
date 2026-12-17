@@ -110,6 +110,18 @@ Please read these; they are real.
 - **Devnet only.** Nothing here touches mainnet or real money. Practice mode is labelled SIMULATED.
 - **Old address.** https://pink-slips-phi.vercel.app still works. Its game wallets are separate (they are saved per web address), so nothing there carries over to Lapo Cards; cash out on the old site first if you used it.
 
+## The Bot (an opponent when nobody is online)
+
+**Play the Bot** on the Play page seats a computer opponent at your own table, so a solo player can battle. It is always labelled **Bot**, and it uses the same program, the same oracle prices and the same crank as a human opponent.
+
+- **No private key exists for it.** The Bot's owner address is a program-derived address (`["bot"]`, `GSwAqFza4o2XWV8hve1h71PCuTMrSCteYNduLReJGEG2`), which by construction has no key. Its player account is `9PzYcA4u1s4HjCvT2jMcsESub22KKFJne2d4HkZ3m7hA`. Nothing secret is in the code, the website or any server, and it works while anyone's computer is off, because it only acts when the program is called by a player.
+- **Its card and its up or down call come from the VRF.** You lock in your card and your call first (`open_table`). Then `bot_challenge` locks the table and asks the VRF oracle for a random number. In the oracle's callback (`bot_callback`, which only the VRF program can call) the program uses that number to pick the Bot's card from its collection and its direction, and reads both start prices in the same transaction. Nothing on chain says what the Bot will do before that, nobody can time the start, and you cannot cancel once it has started.
+- **Limits per player:** SOL tables only, Bronze or Silver only, 6 battles and 600 chips staked per 24 hours, 30 battles in total. That caps what any one player can win from the Bot at 6 cards and 600 chips a day. The record lives in a small per-player account (`["botlog", owner]`), created the first time you press the button.
+- **Spam:** the Bot has no table of its own to spam. It sits at the asking player's table, so each player can only ever have one request running, and the limits above apply.
+- **Jackpot:** a battle against the Bot never feeds or wins the jackpot, never counts towards your five-win streak, and does not change your win and loss record. The whole 5 % fee goes to the house.
+- **Bankroll:** the Bot started with 4,000 SOL chips and 14 cards, funded by the admin through the vault. It cannot be topped up while it is on the rollup, and when its chips or cards run out the button says so. This is a devnet demo opponent, not a house that can be farmed for ever.
+- **Honest weaknesses.** (1) The oracle operator sees the random number before the program does; we trust the VRF as with packs. (2) Anyone can use many wallets, each with its own limits, to take cards and chips from the Bot until it runs out; that is the price of an opponent with no key. (3) The Bot's cards are random, mostly Common, so a player with a Rare or better card has a small edge by design; that is why the limits exist. (4) The Bot plays SOL chips only.
+
 ## Sound
 
 Everything you hear is generated in the browser with the Web Audio API in `app/src/audio.ts` and `app/src/packfx.ts`. There are **no audio files** and no third-party sounds, so there is nothing to license. The speaker button in the top bar has separate Music and Effects switches, remembered in the browser. Sound starts after your first click or tap (browsers block it before that).

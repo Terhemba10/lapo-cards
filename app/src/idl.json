@@ -7,6 +7,292 @@
   },
   "instructions": [
     {
+      "name": "bot_callback",
+      "docs": [
+        "Called by the VRF program. The random result picks the Bot's card from its collection and its direction,",
+        "then the battle starts, with both start prices read in this same transaction."
+      ],
+      "discriminator": [
+        13,
+        65,
+        215,
+        225,
+        245,
+        223,
+        9,
+        221
+      ],
+      "accounts": [
+        {
+          "name": "vrf_program_identity",
+          "docs": [
+            "Scoped VRF identity PDA, bound to this program. Its presence as a signer proves",
+            "the callback was issued by the VRF program for this program."
+          ],
+          "signer": true,
+          "address": "4M9rUEcWdkHboFdwwhHLuC3zdnyDHHxGmzB4YxLQ4yAM"
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "bot_player",
+          "writable": true
+        },
+        {
+          "name": "feed0"
+        },
+        {
+          "name": "feed1"
+        },
+        {
+          "name": "feed2"
+        },
+        {
+          "name": "feed3"
+        },
+        {
+          "name": "feed4"
+        },
+        {
+          "name": "feed5"
+        },
+        {
+          "name": "feed6"
+        },
+        {
+          "name": "feed7"
+        }
+      ],
+      "args": [
+        {
+          "name": "randomness",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "bot_cancel",
+      "docs": [
+        "If the random result has not arrived after 30 seconds, take the table back and the player's count."
+      ],
+      "discriminator": [
+        98,
+        113,
+        224,
+        127,
+        78,
+        98,
+        137,
+        218
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  97,
+                  98,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "botlog",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  116,
+                  108,
+                  111,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "bot_challenge",
+      "docs": [
+        "Ask the Bot to take the seat at your own waiting table. The table stays locked until the VRF result arrives."
+      ],
+      "discriminator": [
+        236,
+        144,
+        155,
+        50,
+        4,
+        121,
+        246,
+        184
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  97,
+                  98,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "payer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "botlog",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  116,
+                  108,
+                  111,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "payer"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bot_player",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  121,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bot"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bot",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "oracle_queue",
+          "writable": true
+        },
+        {
+          "name": "program_identity",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  105,
+                  100,
+                  101,
+                  110,
+                  116,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "vrf_program",
+          "address": "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz"
+        },
+        {
+          "name": "slot_hashes",
+          "address": "SysvarS1otHashes111111111111111111111111111"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "client_seed",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "buy_card",
       "docs": [
         "The buyer states what they saw. If the listing differs in any way, nothing",
@@ -990,6 +1276,416 @@
       ]
     },
     {
+      "name": "delegate_bot",
+      "docs": [
+        "Admin only."
+      ],
+      "discriminator": [
+        83,
+        79,
+        93,
+        144,
+        191,
+        115,
+        2,
+        149
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "bot",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "buffer_bot_player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bot_player"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                221,
+                135,
+                231,
+                121,
+                229,
+                20,
+                89,
+                122,
+                47,
+                82,
+                137,
+                19,
+                111,
+                209,
+                78,
+                228,
+                78,
+                196,
+                167,
+                142,
+                124,
+                171,
+                92,
+                123,
+                6,
+                57,
+                109,
+                120,
+                220,
+                240,
+                70,
+                155
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegation_record_bot_player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bot_player"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "delegation_metadata_bot_player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bot_player"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "bot_player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  121,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bot"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_program",
+          "address": "FumJ9JdqKD2LoVM1uP85dFtNZWwrdyeepvAanFWDNaft"
+        },
+        {
+          "name": "delegation_program",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "delegate_botlog",
+      "discriminator": [
+        38,
+        247,
+        235,
+        111,
+        65,
+        82,
+        42,
+        94
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "buffer_botlog",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "botlog"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                221,
+                135,
+                231,
+                121,
+                229,
+                20,
+                89,
+                122,
+                47,
+                82,
+                137,
+                19,
+                111,
+                209,
+                78,
+                228,
+                78,
+                196,
+                167,
+                142,
+                124,
+                171,
+                92,
+                123,
+                6,
+                57,
+                109,
+                120,
+                220,
+                240,
+                70,
+                155
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegation_record_botlog",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "botlog"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "delegation_metadata_botlog",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "botlog"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "botlog",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  116,
+                  108,
+                  111,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_program",
+          "address": "FumJ9JdqKD2LoVM1uP85dFtNZWwrdyeepvAanFWDNaft"
+        },
+        {
+          "name": "delegation_program",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "delegate_fuel",
       "docs": [
         "Admin only."
@@ -1932,6 +2628,174 @@
         {
           "name": "delegation_program",
           "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "init_bot",
+      "docs": [
+        "Admin only, base layer. Creates the Bot's player account, stocks it with SOL chips (backed by the vault) and cards."
+      ],
+      "discriminator": [
+        115,
+        30,
+        236,
+        249,
+        142,
+        225,
+        167,
+        163
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "bot",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "bot_player",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  108,
+                  97,
+                  121,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "bot"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "chips",
+          "type": "u64"
+        },
+        {
+          "name": "cards",
+          "type": {
+            "vec": {
+              "defined": {
+                "name": "Card"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "init_botlog",
+      "docs": [
+        "The player's record of battles against the Bot, which carries the per-player limits. Base layer."
+      ],
+      "discriminator": [
+        26,
+        153,
+        193,
+        100,
+        157,
+        75,
+        2,
+        98
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "botlog",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  116,
+                  108,
+                  111,
+                  103
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
         },
         {
           "name": "system_program",
@@ -3094,6 +3958,19 @@
   ],
   "accounts": [
     {
+      "name": "BotLog",
+      "discriminator": [
+        251,
+        87,
+        173,
+        172,
+        77,
+        137,
+        19,
+        81
+      ]
+    },
+    {
       "name": "Config",
       "discriminator": [
         155,
@@ -3312,9 +4189,62 @@
       "code": 6027,
       "name": "BadPlayer",
       "msg": "wrong player account"
+    },
+    {
+      "code": 6028,
+      "name": "BotSolOnly",
+      "msg": "the Bot only plays SOL tables"
+    },
+    {
+      "code": 6029,
+      "name": "BotStake",
+      "msg": "the Bot only plays Bronze and Silver tables"
+    },
+    {
+      "code": 6030,
+      "name": "BotBusy",
+      "msg": "the Bot is out of chips or cards right now"
+    },
+    {
+      "code": 6031,
+      "name": "BotLimit",
+      "msg": "you have reached your limit for battles against the Bot"
+    },
+    {
+      "code": 6032,
+      "name": "NotPending",
+      "msg": "no Bot request is waiting"
     }
   ],
   "types": [
+    {
+      "name": "BotLog",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "window_start",
+            "type": "i64"
+          },
+          {
+            "name": "battles",
+            "type": "u8"
+          },
+          {
+            "name": "staked",
+            "type": "u64"
+          },
+          {
+            "name": "total",
+            "type": "u16"
+          }
+        ]
+      }
+    },
     {
       "name": "Card",
       "type": {
@@ -3508,6 +4438,9 @@
           },
           {
             "name": "Live"
+          },
+          {
+            "name": "BotPending"
           }
         ]
       }

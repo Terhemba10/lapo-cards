@@ -8,6 +8,7 @@ import { explorerAccount, explorerTx, PROGRAM_ID } from "./chain";
 import * as game from "./game";
 import type { Card, Listing, Snapshot, TableState } from "./game";
 import {
+  BOT_CANCEL_SLOTS, BOT_DAY_BATTLES, BOT_DAY_STAKE, BOT_LIFETIME, BOT_MAX_STAKE, BOT_WINDOW_SECS,
   bp, fmtExact, fmtPrice, JACKPOT_STREAK, PACK_PRICE, priceMove, score, SETTLE_WINDOW, splitPot, splitSale, STAKES, TIERS,
 } from "./rules";
 import { ICONS, shellHtml, wireMenu } from "./shell";
@@ -220,15 +221,17 @@ function battleHtml(s: Snapshot, t: TableState) {
   const me = mine ? { card: t.cardA, up: t.upA, start: t.startA, r: sc.a } : { card: t.cardB, up: t.upB, start: t.startB, r: sc.b };
   const them = mine ? { card: t.cardB, up: t.upB, start: t.startB, r: sc.b } : { card: t.cardA, up: t.upA, start: t.startA, r: sc.a };
   const other = mine ? t.challenger : t.creator;
+  const vsBot = game.isBot(other);
+  const otherName = vsBot ? "Bot" : short(other.toBase58());
   const sp = splitPot(t.stake);
   const u = t.currency === 0 ? "SOL" : "USDT";
   const series = S.series && S.series.key === t.address + (t.endSlot ?? t.endsAt) ? S.series : null;
   const [mineSeries, theirSeries] = series ? (mine ? [series.a, series.b] : [series.b, series.a]) : [[], []] as [number, number][][];
   const view = series ? chartSvg({ ...series, a: mineSeries, b: theirSeries }, game.endsAtSec(t)) : "";
   return `<section class="arena">
-    ${Date.now() - S.joinedAt < 4000 ? `<p class="joined-banner" role="status">${mine ? "Opponent joined" : "You joined the table"}</p>` : ""}
+    ${Date.now() - S.joinedAt < 4000 ? `<p class="joined-banner" role="status">${vsBot ? "The Bot took your seat" : mine ? "Opponent joined" : "You joined the table"}</p>` : ""}
     <div class="bar"><span class="live">${late ? "Expired" : left > 0 ? "Live battle" : "Settling"}</span>
-      <span class="mute">${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} table · ${fmt(t.stake)} ${u} chips each · opened by ${mine ? "you" : esc(short(t.creator.toBase58()))}, ${mine ? esc(short(t.challenger.toBase58())) : "you"} joined · prices from the MagicBlock oracle</span></div>
+      <span class="mute">${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} table · ${fmt(t.stake)} ${u} chips each · opened by ${mine ? "you" : esc(short(t.creator.toBase58()))}, ${mine ? esc(otherName) : "you"} joined${vsBot ? " · does not count towards the jackpot streak" : ""} · prices from the MagicBlock oracle</span></div>
     <div class="faceoff${Date.now() - S.joinedAt < 4000 ? " intro" : ""}">
       ${fighter("l", "You", me.card, me.up, me.start, me.r, me.r?.now ?? null)}
       <div class="centre">
@@ -238,9 +241,9 @@ function battleHtml(s: Snapshot, t: TableState) {
         <div class="vs">VS</div>
         <div class="row" style="justify-content:center;margin-top:10px">${btn("settle", late ? "Refund both" : "Settle", { arg: t.address, off: left > 0, cls: "go sm" })}</div>
       </div>
-      ${fighter("r", short(other.toBase58()), them.card, them.up, them.start, them.r, them.r?.now ?? null)}
+      ${fighter("r", otherName, them.card, them.up, them.start, them.r, them.r?.now ?? null)}
     </div>
-    <div class="chart">${view || "<small>Chart starts with the first live reading.</small>"}<div class="legend"><span><i style="background:#ff3d8b"></i>You (${TOKEN_INFO[me.card.token].ticker} ${me.up ? "▲" : "▼"})</span><span><i style="background:#4dd2ff"></i>Opponent (${TOKEN_INFO[them.card.token].ticker} ${them.up ? "▲" : "▼"})</span><span>Score in bp, card bonus included</span></div></div>
+    <div class="chart">${view || "<small>Chart starts with the first live reading.</small>"}<div class="legend"><span><i style="background:#ff3d8b"></i>You (${TOKEN_INFO[me.card.token].ticker} ${me.up ? "▲" : "▼"})</span><span><i style="background:#4dd2ff"></i>${vsBot ? "Bot" : "Opponent"} (${TOKEN_INFO[them.card.token].ticker} ${them.up ? "▲" : "▼"})</span><span>Score in bp, card bonus included</span></div></div>
     <div class="pot"><span>Pot <b>${fmt(sp.pot)}</b></span><span>Fee 5% <b>${sp.jackpot + sp.house}</b></span><span>Winner gets <b style="color:var(--gold)">${fmt(sp.payout)}</b> and both cards</span><span>${t.endSlot === null ? `Unsettled ${SETTLE_WINDOW}s after the timer: both refunded` : crankNote(t)}</span></div>
   </section>`;
 }
@@ -265,7 +268,15 @@ function playPage(s: Snapshot) {
   const live = s.battles.length ? s.battles.map((t) => battleHtml(s, t)).join("") : "";
   const stake = STAKES[S.tier];
   const sp = splitPot(stake);
-  const waitingBox = waiting && s.myTable
+  const pendingBot = s.myTable?.status === "botpending" ? s.myTable : null;
+  const botBox = botPanel(s, card, stake);
+  const waitingBox = pendingBot
+    ? `<div class="panel" style="margin-bottom:14px"><h3 style="margin-top:0">The Bot is taking your seat</h3><div class="seat-row">
+      <div class="seat"><div class="mini-card" style="display:flex;justify-content:center">${cardWith(pendingBot.cardA, { width: 100 })}</div><b>You</b><small>${pendingBot.upA ? "▲ up" : "▼ down"} · locked in</small></div>
+      <div class="vs">VS</div>
+      <div class="seat empty"><div class="ghost-card" aria-hidden="true">?</div><b>Bot</b><small>Picking its card and its call at random…</small></div></div>
+      ${game.slotNow() - Number(pendingBot.endsAt) >= BOT_CANCEL_SLOTS ? `<div class="row" style="justify-content:center;margin-top:12px"><small>The random result is late.</small>${btn("botcancel", "Take my table back")}</div>` : ""}</div>`
+    : waiting && s.myTable
     ? `<div class="panel" style="margin-bottom:14px"><h3 style="margin-top:0">You opened this table</h3><div class="seat-row">
       <div class="seat"><div class="mini-card" style="display:flex;justify-content:center">${cardWith(s.myTable.cardA, { width: 100 })}</div><b>You</b><small>${esc(TIERS[STAKES.indexOf(s.myTable.stake)])} · ${fmt(s.myTable.stake)} chips · ${s.myTable.upA ? "▲ up" : "▼ down"}</small></div>
       <div class="vs">VS</div>
@@ -284,7 +295,40 @@ function playPage(s: Snapshot) {
     <div><small>3. Your call</small><div class="row" style="margin-top:6px"><button class="chip ${S.up ? "on" : ""}" data-act="dir" data-arg="up">▲ Price goes up</button><button class="chip ${S.up ? "" : "on"}" data-act="dir" data-arg="down">▼ Price goes down</button></div></div></div>
     <div class="row" style="margin-top:14px">${waiting ? btn("close", "Cancel my open table") : btn("open", "Open a table", { cls: "go", off: seated || !card || chips < stake })}
       <small>${fmt(stake)} ${unit()} chips each · winner gets <b>${fmt(sp.payout)}</b> and both cards · 5% fee, 80% of it to the jackpot${!waiting && card && chips < stake ? ` · <span class="down">you have ${fmt(chips)}</span> ${btn("getchips", "Get chips", { cls: "sm get-chips" })}` : ""}</small></div></div>`;
-  return `${live}${waitingBox}<div class="grid cols2 wide">${builder}<div class="panel"><h2>Open tables</h2><div class="list">${open}</div></div></div>`;
+  return `${live}${waitingBox}${botBox}<div class="grid cols2 wide">${builder}<div class="panel"><h2>Open tables</h2><div class="list">${open}</div></div></div>`;
+}
+
+/** The "Play the Bot" panel: what the Bot is, its limits, and for every blocked state the reason with a button that fixes it. */
+function botPanel(s: Snapshot, card: Card | undefined, stake: number) {
+  const p = s.player!;
+  const bl = s.botlog;
+  const nowSec = Date.now() / 1000;
+  const fresh = bl.state === "rollup" && nowSec - bl.windowStart < BOT_WINDOW_SECS;
+  const used = fresh ? bl : { battles: 0, staked: 0 };
+  const busy = s.myTable?.status === "botpending" || s.battles.some((t) => game.isBot(t.challenger));
+  const table = s.myTable?.status === "waiting" ? s.myTable : null;
+  const useStake = table ? table.stake : stake;
+  let why = "", fix = "";
+  if (busy) why = "A Bot battle is running.";
+  else if (S.currency !== 0) { why = "The Bot plays SOL chips only."; fix = btn("currency", "Switch to SOL chips", { arg: "0", cls: "sm" }); }
+  else if (!table && S.tier > 1) { why = "The Bot plays Bronze and Silver tables only."; fix = btn("tier", "Use the Silver table", { arg: "1", cls: "sm" }); }
+  else if (!table && !card) why = "Pick a card first (step 1 below).";
+  else if (!table && p.chips[0] < useStake) { why = `You need ${fmt(useStake)} SOL chips and have ${fmt(p.chips[0])}.`; fix = btn("getchips", "Get chips", { cls: "sm get-chips" }); }
+  else if (table && table.currency !== 0) why = "Your open table is a USDT table, and the Bot plays SOL tables only.";
+  else if (table && table.stake > BOT_MAX_STAKE) why = "Your open table is Gold, and the Bot plays Bronze and Silver only.";
+  else if (!s.bot) why = "The Bot could not be read right now. Try again in a moment.";
+  else if (s.bot.chips < useStake || s.bot.cards === 0) why = "The Bot is out of chips or cards for now.";
+  else if (bl.total >= BOT_LIFETIME) why = `You have played the limit of ${BOT_LIFETIME} battles against the Bot.`;
+  else if (used.battles >= BOT_DAY_BATTLES) why = `You have played ${BOT_DAY_BATTLES} Bot battles in the last 24 hours. You can play it again at ${new Date((bl.windowStart + BOT_WINDOW_SECS) * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Other players are always open to you.`;
+  else if (used.staked + useStake > BOT_DAY_STAKE) {
+    why = `This table would take you over ${BOT_DAY_STAKE} chips staked against the Bot in 24 hours (you are at ${fmt(used.staked)}).`;
+    if (!table && used.staked + STAKES[0] <= BOT_DAY_STAKE && S.tier !== 0) fix = btn("tier", "Use the Bronze table", { arg: "0", cls: "sm" });
+  }
+  const left = Math.max(0, BOT_DAY_BATTLES - used.battles), leftStake = Math.max(0, BOT_DAY_STAKE - used.staked);
+  return `<div class="panel bot-panel" style="margin-bottom:14px"><h2>Play the Bot <span class="tag-bot">Bot</span></h2>
+    <p class="mute" style="margin:0 0 8px">Nobody online? The Bot takes the other seat. It is a player controlled by the program, with no private key anywhere. After you lock in your card and call, the oracle's random number picks the Bot's card and its up or down call, so neither you nor anyone else can predict or time it. Battles against the Bot do not feed or win the jackpot and do not count towards your streak or record.</p>
+    <p class="mute" style="margin:0 0 8px"><small>Bot bankroll: ${s.bot ? `${fmt(s.bot.chips)} SOL chips · ${s.bot.cards} cards` : "…"} · Limits per player: Bronze or Silver, SOL chips only, ${BOT_DAY_BATTLES} battles and ${BOT_DAY_STAKE} chips staked per 24 hours (${left} battles and ${fmt(leftStake)} chips left now), ${BOT_LIFETIME} battles in total.</small></p>
+    <div class="row">${btn("playbot", table ? "Play the Bot at my open table" : "Play the Bot", { cls: "go", off: !!why })}${why ? `<small class="down">${why}</small>` : `<small>${table ? "Uses your open table." : `Opens a ${TIERS[S.tier]} table (${fmt(stake)} chips) and asks the Bot to sit.`}</small>`}${fix}</div></div>`;
 }
 
 function myCardTiles(s: Snapshot) {
@@ -417,6 +461,7 @@ function flowHtml(s: Snapshot): string {
   const blockers: string[] = [];
   if (onFloor || moving) {
     for (const t of s.battles) blockers.push(`<div class="why"><b>A battle is running</b> (${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} table). It settles about a minute after it started and then you can leave. Nothing to cancel.</div>`);
+    if (s.myTable?.status === "botpending") blockers.push(`<div class="why"><b>The Bot is taking your seat.</b> The random result arrives in a few seconds; this page updates by itself.</div>`);
     if (s.myTable?.status === "waiting") blockers.push(`<div class="why"><b>Your table is open</b> with ${TOKEN_INFO[s.myTable.cardA.token].ticker} and ${fmt(s.myTable.stake)} chips on it.</div>${btn("close", "Cancel my table (card and chips come back)", { cls: "sm" })}`);
     for (const l of mine) blockers.push(`<div class="why"><b>A card is listed</b> on the market: ${TOKEN_INFO[l.card.token].ticker} ${RARITY_NAMES[l.card.rarity]} for ${fmt(l.price)} chips.</div>${btn("cancel", "Cancel listing (card comes back)", { arg: l.slot, cls: "sm" })}`);
     if (p?.packPending) blockers.push(`<div class="why"><b>A pack is still being drawn.</b> The random result arrives in a few seconds; this page updates by itself.</div>`);
@@ -591,9 +636,13 @@ function trackBattle(before: Snapshot | null, after: Snapshot) {
   // Equal scores are a draw. Anything else without a winner means no fair end price arrived, and both were refunded.
   const equal = !!(me && them && me.total === them.total);
   const late = ended.endSlot === null ? Date.now() / 1000 > ended.endsAt + SETTLE_WINDOW : !equal;
-  const kind = b.wins > a.wins ? "win" : b.losses > a.losses ? "lose" : late ? "refund" : "draw";
   const fee = splitPot(ended.stake);
-  const jackpotHit = kind === "win" && a.streak + 1 >= JACKPOT_STREAK;
+  const vsBot = game.isBot(ended.challenger);
+  // Battles against the Bot do not change wins or losses, so the chips tell the story: payout = win, stake back = refund or draw, nothing = loss.
+  const gain = b.chips[ended.currency] - a.chips[ended.currency];
+  const kind = vsBot ? (gain >= fee.payout ? "win" : gain === 0 ? "lose" : late ? "refund" : "draw")
+    : b.wins > a.wins ? "win" : b.losses > a.losses ? "lose" : late ? "refund" : "draw";
+  const jackpotHit = !vsBot && kind === "win" && a.streak + 1 >= JACKPOT_STREAK;
   S.result = {
     kind, mine: mine ? ended.cardA : ended.cardB, theirs: mine ? ended.cardB : ended.cardA,
     text: kind === "win" ? `+${fmt(fee.payout)} chips${jackpotHit ? " and the JACKPOT" : ""} · you keep both cards`
@@ -715,6 +764,13 @@ const ACTIONS: Record<string, (arg: string) => void> = {
   packcheck: () => act("Check pack", async () => { const d = await game.finishDraw("", 20_000); S.pulls.unshift(d); }, { done: () => "Your card arrived: see My Cards." }),
   open: () => { sfx("stake"); act("Open table", () => game.openTable(S.currency, S.tier, S.sel, S.up)); },
   close: () => act("Cancel table", game.closeTable),
+  playbot: () => { sfx("stake"); act("Play the Bot", async () => {
+    const s = S.snap!;
+    if (s.botlog.state !== "rollup") await game.joinBotLog(s.botlog.state);
+    if (s.myTable?.status !== "waiting") await game.openTable(0, S.tier, S.sel, S.up);
+    return game.askBot();
+  }); },
+  botcancel: () => act("Take my table back", game.cancelBot),
   challenge: (address) => { sfx("stake"); act("Challenge", () => {
     const t = S.snap!.openTables.find((x) => x.address === address);
     if (!t) throw new Error("that table is gone");

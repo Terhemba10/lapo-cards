@@ -26,7 +26,7 @@ export interface PlayerState {
 }
 export interface TableState {
   address: string; creator: PublicKey; challenger: PublicKey; stake: number; currency: number;
-  status: "empty" | "waiting" | "live"; cardA: Card; cardB: Card; upA: boolean; upB: boolean;
+  status: "empty" | "waiting" | "live" | "botpending"; cardA: Card; cardB: Card; upA: boolean; upB: boolean;
   startA: bigint; startB: bigint;
   /** The end slot of a battle with the slot timer, or null for one that started before it. */
   endSlot: number | null;
@@ -45,7 +45,13 @@ export interface Snapshot {
   battles: TableState[];
   jackpot: [number, number];
   prices: (bigint | null)[];
+  /** The Bot's bankroll, or null if it is not set up. */
+  bot: { chips: number; cards: number } | null;
+  /** My record of battles against the Bot (it carries the per-player limits). */
+  botlog: { state: "none" | "base" | "rollup"; battles: number; staked: number; total: number; windowStart: number };
 }
+
+export const isBot = (k: PublicKey) => k.equals(pda.bot());
 
 const decodePlayer = (p: any): PlayerState => ({
   chips: [p.chips[0].toNumber(), p.chips[1].toNumber()],
@@ -89,15 +95,16 @@ export const slotsPastEnd = (t: TableState) => (t.endSlot === null ? 0 : slotNow
 export async function read(): Promise<Snapshot> {
   const [sol, accounts, tokens] = await Promise.all([
     base.getBalance(owner),
-    base.getMultipleAccountsInfo([player, table]),
+    base.getMultipleAccountsInfo([player, table, pda.botlog(owner)]),
     usdtBalance(),
   ]);
-  const [p, t] = accounts;
+  const [p, t, bl] = accounts;
   const delegated = [p, t].map((a) => a?.owner.equals(DELEGATION) ?? false);
   const where = !p ? "none" : delegated[0] && delegated[1] ? "rollup" : delegated[0] || delegated[1] ? "mixed" : "base";
   const snap: Snapshot = {
     sol, usdt: tokens, where, player: null, myTable: null, openTables: [], battles: [],
     jackpot: [0, 0], prices: FEEDS.map(() => null),
+    bot: null, botlog: { state: !bl ? "none" : bl.owner.equals(DELEGATION) ? "rollup" : "base", battles: 0, staked: 0, total: 0, windowStart: 0 },
   };
 
   const [feeds, house, all, slot] = await Promise.all([
@@ -108,6 +115,12 @@ export async function read(): Promise<Snapshot> {
   ]);
   tickClock(slot);
   snap.prices = feeds.map((f) => (f && f.data.length >= 101 ? readI64(f.data, 73) : null));
+  const [botData, logData] = await Promise.all([
+    onEr.account.player.fetchNullable(pda.botPlayer()),
+    snap.botlog.state === "rollup" ? onEr.account.botLog.fetchNullable(pda.botlog(owner)) : Promise.resolve(null),
+  ]);
+  if (botData) snap.bot = { chips: botData.chips[0].toNumber(), cards: botData.cardCount };
+  if (logData) snap.botlog = { ...snap.botlog, battles: logData.battles, staked: logData.staked.toNumber(), total: logData.total, windowStart: Number(logData.windowStart.toString()) };
   if (house) snap.jackpot = [house.jackpot[0].toNumber(), house.jackpot[1].toNumber()];
   const tables = all.map((x: any) => decodeTable(x.publicKey, x.account));
   snap.openTables = tables.filter((x: TableState) => x.status === "waiting" && !x.creator.equals(owner));
@@ -216,6 +229,28 @@ export async function finishDraw(request: string, timeoutMs = 60_000): Promise<D
 
 export const openTable = async (currency: number, tier: number, card: number, up: boolean) =>
   send(er, [await ix(onEr.methods.openTable(currency, tier, card, up).accountsPartial({ owner, player, table }))], me);
+
+/** Creates (and moves to the rollup) my record of battles against the Bot, the first time only. */
+export async function joinBotLog(state: "none" | "base"): Promise<string> {
+  const log = pda.botlog(owner);
+  const ixs: TransactionInstruction[] = [];
+  if (state === "none") ixs.push(await ix(onBase.methods.initBotlog().accountsPartial({ owner })));
+  ixs.push(await ix(onBase.methods.delegateBotlog().accountsPartial({ owner })));
+  const sig = await send(base, ixs, me);
+  await waitFor(async () => !!(await er.getAccountInfo(log)) && (await base.getAccountInfo(log))?.owner.equals(DELEGATION) === true);
+  return sig;
+}
+
+/** Asks the Bot to take the seat at my waiting table. Its card and call come from the VRF result. */
+export async function askBot(): Promise<string> {
+  const seed = crypto.getRandomValues(new Uint8Array(1))[0];
+  return send(er, [await ix(onEr.methods.botChallenge(seed).accountsPartial({
+    payer: owner, table, botlog: pda.botlog(owner), botPlayer: pda.botPlayer(), bot: pda.bot(), oracleQueue: VRF_QUEUE,
+  }))], me);
+}
+
+export const cancelBot = async () =>
+  send(er, [await ix(onEr.methods.botCancel().accountsPartial({ owner, table, botlog: pda.botlog(owner) }))], me);
 
 export const closeTable = async () =>
   send(er, [await ix(onEr.methods.closeTable().accountsPartial({ owner, player, table }))], me);

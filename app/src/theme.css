@@ -351,3 +351,5 @@ html.lock, html.lock body { overflow: hidden; overscroll-behavior: none; }
 .faceoff.intro .fighter.r { animation: from-right .6s cubic-bezier(.2, .8, .2, 1); }
 @keyframes from-left { from { transform: translateX(-60px); opacity: 0 } }
 @keyframes from-right { from { transform: translateX(60px); opacity: 0 } }
+.tag-bot { display: inline-block; vertical-align: middle; margin-left: 8px; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 800; letter-spacing: .06em; background: rgba(77, 210, 255, .16); border: 1px solid rgba(77, 210, 255, .55); color: #4dd2ff; }
+.bot-panel { border-color: rgba(77, 210, 255, .35); }

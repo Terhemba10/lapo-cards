@@ -11,6 +11,13 @@ export const BATTLE_SECONDS = 60;
 export const SETTLE_WINDOW = 15;
 /** The slot timer (see rules.rs): a battle lasts 6,000 rollup slots (about 60 s), and the end price is a feed update in the 30 slots after. */
 export const BATTLE_SLOTS = 6_000;
+/** The Bot: SOL tables up to Silver; per player 6 battles and 600 chips staked per 24 hours, 30 battles in total (same numbers as rules.rs). */
+export const BOT_MAX_STAKE = 200;
+export const BOT_WINDOW_SECS = 86_400;
+export const BOT_DAY_BATTLES = 6;
+export const BOT_DAY_STAKE = 600;
+export const BOT_LIFETIME = 30;
+export const BOT_CANCEL_SLOTS = 3_000;
 export const FAIR_WINDOW_SLOTS = 30;
 export const SLOT_DEADLINE = 1n << 62n;
 

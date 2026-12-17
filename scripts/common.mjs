@@ -89,6 +89,9 @@ export const pda = {
   player: (owner) => seeds(Buffer.from("player"), owner.toBuffer()),
   table: (owner) => seeds(Buffer.from("table"), owner.toBuffer()),
   fuel: () => seeds(Buffer.from("fuel")),
+  bot: () => seeds(Buffer.from("bot")),
+  botPlayer: () => pda.player(pda.bot()),
+  botlog: (owner) => seeds(Buffer.from("botlog"), owner.toBuffer()),
 };
 
 // MagicBlock's crank program on the rollup (Hydra), its rent vault, and the magic program.

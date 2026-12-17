@@ -161,3 +161,24 @@ Raw logs with every transaction signature are in `docs/test-logs/`.
 | Live site, pack opening | Real VRF packs on devnet, highlight stops on the real card, flips, shows rarity and bonus (about 4.4 s from press to flip). |
 
 Older results above were measured under the old 15-second settle rule. The earlier jackpot pass used that rule's timing limit; the table above replaces it.
+
+
+## The Bot (17 Dec 2026)
+
+Program upgrade: the Bot instructions were added to the same program address. Bot created and delegated with `init_bot` (https://explorer.solana.com/tx/ZyoDSXSXe6Wv4rCShbG5CwfJvig2bLCAemJj1SZgiu8UmjgoXbGjtJf1SrhG6QGe7os8DXWj8MNfpcCDHyPRdSq?cluster=devnet) and `delegate_bot` (https://explorer.solana.com/tx/6TuK6d5ryiQurnmu9xjMfbLDUHqyZtRPnS4XaRSSfCYTvDsX3UAi6x9Ky7SwcmHd4xjoQS2WQskSzp8B6pr3z9z?cluster=devnet). The full log is `docs/test-logs/bot-tests.log`.
+
+| Test | Result |
+|---|---|
+| 9 battles against the Bot, all settled by the crank (57 to 59 s each) | The player won 2, lost 6, refunded 1; the Bot called UP 2 times and DOWN 7 times (random, small sample). In every battle the jackpot was unchanged and the player's streak, wins and losses did not move. |
+| Chips conserved in the sequential battles (player + Bot + fees = 0) | Checked and passed. |
+| Gold table | Refused (`BotStake`). |
+| Asking with no open table | Refused (`TableBusy`). |
+| Cancelling when nothing is pending, or after the battle started | Refused (`NotPending`). |
+| Closing the table, asking twice, leaving the floor, or another player challenging the table after the request | All refused. |
+| Calling `bot_callback` directly, with chosen "randomness" | Refused (only the VRF program can call it). |
+| 7th battle within 24 h (Bronze) | Refused (`BotLimit`) after 6. |
+| 4th Silver battle within 24 h (600-chip stake limit) | Refused (`BotLimit`) after 3. |
+| Pre-upgrade account on the live site | A game wallet that joined before the settle upgrade created its Bot record, opened a table and played the Bot on https://lapocards.vercel.app. It won +95 chips, settled by the crank. |
+| Blocked states in the app | USDT selected, Gold selected: the panel says why and offers "Switch to SOL chips" or "Use the Silver table". |
+
+Not tested: a stuck VRF request (the callback arrived within a second every time, so `bot_cancel` after 30 s was only tested for its refusals); many-wallet farming (reasoned about in the README, not run).

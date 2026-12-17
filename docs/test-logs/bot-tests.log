@@ -1,0 +1,28 @@
+12:56:01 Bot before: 4000 chips, 14 cards
+12:56:01 1. refusals
+12:56:29   ok: Gold table refused (/BotStake|only plays Bronze and Silver/)
+12:56:32   ok: asking with no table open refused (/TableBusy|busy/)
+12:56:34   ok: cancel with nothing pending refused (/NotPending|no Bot request/)
+12:56:35   ok: calling the VRF callback directly refused (/./)
+12:56:35 2. timing tricks
+12:56:40   ok: closing the table after asking refused (/TableBusy|busy/)
+12:56:42   ok: asking twice refused (/TableBusy|busy/)
+12:56:44   ok: leaving the floor mid-battle refused (/./)
+12:57:02   ok: another player challenging a Bot table refused (/TableBusy|busy/)
+12:57:04   ok: cancelling a started battle refused (/NotPending|no Bot request/)
+12:57:37   battle with timing attempts finished
+12:57:37 3. per-player limits
+12:59:08   A1/6 battle: pending seen=live, Bot called DOWN with token 3 rarity 0, you called DOWN: win (57 s)
+12:59:08   B1/3 battle: pending seen=live, Bot called DOWN with token 0 rarity 1, you called UP: loss (58 s)
+13:00:12   A2/6 battle: pending seen=live, Bot called UP with token 6 rarity 1, you called UP: loss (57 s)
+13:00:13   B2/3 battle: pending seen=live, Bot called DOWN with token 5 rarity 0, you called UP: loss (58 s)
+13:01:17   B3/3 battle: pending seen=live, Bot called DOWN with token 2 rarity 0, you called UP: win (57 s)
+13:01:17   A3/6 battle: pending seen=live, Bot called DOWN with token 6 rarity 0, you called DOWN: loss (58 s)
+13:01:21   ok: 4th Silver battle (600-chip stake limit) refused (/BotLimit|limit for battles/)
+13:02:21   A4/6 battle: pending seen=live, Bot called DOWN with token 6 rarity 0, you called UP: loss (58 s)
+13:03:26   A5/6 battle: pending seen=live, Bot called UP with token 7 rarity 0, you called DOWN: refund (59 s)
+13:04:30   A6/6 battle: pending seen=live, Bot called DOWN with token 1 rarity 2, you called UP: loss (57 s)
+13:04:33   ok: 7th battle in 24 h refused (/BotLimit|limit for battles/)
+13:04:35 Bot after: 4190 chips, 16 cards
+13:04:35 SUMMARY: 9 Bot battles: player won 2, lost 6, refunded 1; Bot called UP 2, DOWN 7; jackpot untouched in every battle; limits and timing tricks refused as expected
+13:04:35 BOT TESTS: PASS

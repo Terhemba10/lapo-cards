@@ -18,6 +18,8 @@ Players collect token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP) in four 
 
 - **Ephemeral Rollups:** player, table, house and market-listing accounts are delegated to the rollup (`devnet-as.magicblock.app`) so tables, challenges, settlement and the market run quickly and free of fees; leaving the floor commits and undelegates back to devnet for buying and cashing out chips.
 - **VRF:** every card pack is drawn from VRF randomness (`open_pack` and `pack_callback`), with true published odds of 60 / 25 / 12 / 3 % and an unbiased roll.
+- **Crank (Hydra):** each battle schedules a MagicBlock crank that settles it at the end slot, so the winner does not depend on who presses settle, and it works with both browsers closed.
+- **VRF for the Bot:** the Bot opponent, a key-less program-derived player, takes its card and its up or down call from VRF randomness after the human has locked in.
 - **Live oracle prices on the rollup:** the start price is read at challenge and the end price at settlement, from the rollup's price feed accounts, with feed and staleness checks.
 
 ## Links
@@ -35,5 +37,5 @@ Players collect token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP) in four 
 ## Notes for judges
 
 - Devnet only. Test SOL and a test USDT with no value. Practice mode is simulated and labelled so.
-- Known limits are listed in the README (settle timing within the 15-second window, jackpot farming with two wallets, and others).
+- Known limits are listed in the README (the settle-timing gap is smaller, not gone; jackpot farming with two wallets; the Bot can be drained by many wallets, and others).
 - The real-wallet (Phantom) path has been tested only with a simulated wallet so far; a hands-on Phantom test with the project owner is planned before submission.
