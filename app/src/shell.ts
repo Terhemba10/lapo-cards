@@ -50,7 +50,7 @@ export function sidebarHtml(s: ShellState): string {
   return `<aside class="side" id="side">
     <a class="logo" href="#home"><span class="mark">${ICONS.cards.replace("<svg", '<svg width="18" height="18" style="color:#fff"')}</span><span>Lapo <b>Cards</b></span></a>
     <nav class="nav" aria-label="Main">${NAV.map((n) => `<a href="#${n.id}" data-route="${n.id}" class="${n.id === s.route ? "on" : ""}">${ICONS[n.icon]}${n.label}${s.badges?.[n.id] ? `<span class="dot">${s.badges[n.id]}</span>` : ""}</a>`).join("")}</nav>
-    <section class="recent" aria-label="Recent activity"><h3>Recent activity</h3>${s.activity?.length ? `<ul>${s.activity.slice(0, 4).map((h) => `<li>${h}</li>`).join("")}</ul>${s.activity.length > 4 ? `<button class="link" data-act="activity">View all (${s.activity.length})</button>` : ""}` : `<p>Nothing yet.</p>`}</section>
+    <section class="recent" aria-label="Recent activity"><button class="recent-head" data-act="activity" aria-label="Open the full list of recent activity"><h3>Recent activity</h3><span>${s.activity?.length ? `View all (${s.activity.length})` : "Open"}</span></button>${s.activity?.length ? `<ul>${s.activity.slice(0, 4).map((h) => `<li>${h}</li>`).join("")}</ul>` : `<p>Nothing yet.</p>`}</section>
     <div class="foot">Solana devnet · test tokens only<br>Nothing here has real value.</div>
   </aside>`;
 }

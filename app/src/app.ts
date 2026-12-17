@@ -642,7 +642,7 @@ function modalHtml() {
 function activityHtml() {
   return `<div class="modal-back" data-act="close-activity"><div class="modal" role="dialog" aria-label="Recent activity" data-act="noop">
     <div class="modal-head"><h2>Recent activity</h2><button class="x" data-act="close-activity" aria-label="Close">&times;</button></div>
-    <div class="modal-body"><ul class="hist">${S.history.slice(0, 50).map((h) => `<li>${h}</li>`).join("")}</ul>
+    <div class="modal-body">${S.history.length ? `<ul class="hist">${S.history.slice(0, 50).map((h) => `<li>${h}</li>`).join("")}</ul>` : `<p class="mute">Nothing has happened in this browser yet. Every move you make is listed here with its transaction link.</p>`}
     <div class="row" style="margin-top:12px"><button class="btn" data-act="close-activity">Close</button></div></div></div></div>`;
 }
 
