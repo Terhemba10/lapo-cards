@@ -1,11 +1,10 @@
 // Read only. Writes a markdown list of the real devnet activity of the demo wallets, straight from the chain.
-// Usage: node demo-wallets.mjs > ../docs/DEMO-WALLETS.md
+// Usage: node demo-wallets.mjs > demo-wallets.md   (keep the output private if it names your own wallets)
 import bs58 from "bs58";
 import * as c from "./common.mjs";
-const pairs = [
-  { name: "Phantom account 1", phantom: "PHANTOM_1", game: "68jJ9eMwV2sSew11M6BHbAa936jXknF7cNEVDD5dSYwe" },
-  { name: "Phantom account 2", phantom: "PHANTOM_2", game: "9o5MGXBD7xUhbPMzAnG5dN6y5pVfgFsQuAExR4W3CHPd" },
-];
+// The wallets come from scripts/demo-wallets.local.json (not committed): [{ "name": "...", "phantom": "<address>", "game": "<address>" }, ...]
+import { readFileSync } from "node:fs";
+const pairs = JSON.parse(readFileSync(new URL("./demo-wallets.local.json", import.meta.url), "utf8"));
 const url = (s, er) => er ? `https://explorer.solana.com/tx/${s}?cluster=custom&customUrl=${encodeURIComponent("https://devnet-as.magicblock.app")}` : `https://explorer.solana.com/tx/${s}?cluster=devnet`;
 const NICE = { JoinCasino: "joined the game", BuyChips: "bought chips", DelegatePlayer: "entered the floor", OpenPack: "opened a pack", OpenTable: "opened a table", CloseTable: "cancelled a table", Challenge: "challenged a table (battle starts)", ListCard: "listed a card on the market", BuyCard: "bought a card on the market", CashOut: "cashed out chips to SOL", LeaveFloor: "left the floor", BotChallenge: "asked the Bot to take the other seat", UsdtFaucet: "took test USDT" };
 console.log("# Demo wallets: real devnet activity, read from the chain\n");

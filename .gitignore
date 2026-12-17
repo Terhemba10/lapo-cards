@@ -5,3 +5,4 @@ node_modules/
 dist/
 .vercel
 app/public/tk.json
+scripts/demo-wallets.local.json

@@ -32,7 +32,6 @@ Players collect token cards (BTC, ETH, SOL, BONK, DOGE, WIF, PEPE, JUP) in four 
 | Market upgrade transaction | https://explorer.solana.com/tx/3GCLmzuxsMAUFy2JQAVKe4Y89A4xacAwS5cKkQLtrTMqPxVUMuYs9LB5TA87PKRJNM7oYkJAYw95SFcAhF18yfm7?cluster=devnet |
 | Pack sizes upgrade transaction | https://explorer.solana.com/tx/5iuyh3xRgG3KbPCrdwxEz3suqRTFVHVfecTscm6Z6Z15u8jddXz4eTK2iiWtVJRxXn2nkfkEdYnVR6V3BuZaExrQ?cluster=devnet |
 | Test results with signatures | `docs/TEST-RESULTS.md` |
-| Real wallet activity (Phantom accounts and their game wallets), read from the chain | `docs/DEMO-WALLETS.md` |
 | Source code | **Not yet published.** Needs your OK to create a GitHub repository and push. |
 | Demo video | **Not rendered yet.** Script v3 is in `docs/VIDEO-SCRIPT.md`, waiting for your approval. |
 

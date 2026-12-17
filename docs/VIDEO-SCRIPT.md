@@ -6,16 +6,16 @@ Everything is Solana **devnet** with test tokens. Every clip carries a small tag
 
 - **LIVE** = a screen recording made for this video, on https://lapocards.vercel.app, on devnet.
 - **YOUR RECORDING** = your own screen recording of your Phantom wallet (to come).
-- **PAST, 17 DEC** = an explorer page of a transaction that already happened earlier today. These are your two Phantom accounts and their game wallets; the full list, read straight from the chain, is in `docs/DEMO-WALLETS.md`. Nothing is reworded.
+- **PAST, 17 DEC** = an explorer page of a transaction that already happened earlier today. These are your two Phantom accounts and their game wallets; the full list, read straight from the chain, is kept privately and is not in this repository. Nothing is reworded.
 - The practice page, if shown, is labelled "simulated" on screen.
 
 ## The wallets (from the chain)
 
 | Wallet | What it is | What it did (devnet, 17 Dec) |
 |---|---|---|
-| `Phantom 1` | Your Phantom account 1 (it holds the SOL) | Received 5 SOL from another devnet address, then sent 0.2, 0.2, 0.1 and 0.5 SOL to its game wallet. It has never received anything back. |
+| Phantom 1 | Your Phantom account 1 (it holds the SOL) | Received 5 SOL from another devnet address, then sent 0.2, 0.2, 0.1 and 0.5 SOL to its game wallet. It has never received anything back. |
 | `68jJ9eMw…DYwe` | Game wallet of Phantom 1 | Joined, bought chips, opened 3 packs of 100 and 3 of 500 chips, opened tables, challenged and was challenged, played the Bot twice, listed and bought cards, left the floor and cashed out once. |
-| `Phantom 2` | Your Phantom account 2 | Sent 0.2, 0.12 and 0.5 SOL to its game wallet. Nothing back. |
+| Phantom 2 | Your Phantom account 2 | Sent 0.2, 0.12 and 0.5 SOL to its game wallet. Nothing back. |
 | `9o5MGXBD…CHPd` | Game wallet of Phantom 2 | Joined, bought chips, opened packs (3 of 100, then 2,000, 500, 500, 500), opened and challenged tables, listed and bought cards, cashed out once. **It has an open table (JUP up, Bronze) that you can cancel in your browser.** |
 
 ## What is missing for the video, and exactly what to click
