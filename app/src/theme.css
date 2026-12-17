@@ -359,3 +359,12 @@ html.lock, html.lock body { overflow: hidden; overscroll-behavior: none; }
 .x.sm { width: 28px; height: 28px; font-size: 18px; }
 .line.hl { border-color: #2ee59d; box-shadow: 0 0 0 2px rgba(46, 229, 157, .35); position: relative; }
 .tag-shared { position: absolute; top: -9px; left: 12px; padding: 1px 8px; border-radius: 99px; background: #2ee59d; color: #05261a; font-size: 11px; font-weight: 800; }
+
+.recent { margin: 14px 4px 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, .03); min-height: 0; overflow: hidden; }
+.recent h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.recent ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 12.5px; color: var(--mute); overflow-wrap: anywhere; }
+.recent li { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.recent li:last-child { border-bottom: 0; padding-bottom: 0; }
+.recent p { margin: 0; font-size: 12.5px; color: var(--dim); }
+.recent .link { margin-top: 8px; background: none; border: 0; padding: 0; color: var(--pink); font-weight: 700; font-size: 13px; cursor: pointer; }
+.side { overflow-y: auto; }

@@ -38,6 +38,7 @@ const S = {
   sellCard: 0,
   sellPrice: "100",
   modal: false,
+  activityOpen: false,
   withdrawTo: "",
   packStage: "idle" as "idle" | "opening" | "reveal",
   soundOpen: false,
@@ -475,8 +476,7 @@ function cashierPage(s: Snapshot) {
     <div class="row" role="group" aria-label="Amount of chips">${[500, 1000, 2500].map((n) => `<button class="chip ${S.buy === n ? "on" : ""}" data-act="buyamt" data-arg="${n}" aria-pressed="${S.buy === n}">${fmt(n)}</button>`).join("")}</div>
     <div class="row" style="margin-top:10px">${btn("getchips", `Buy ${fmt(S.buy)} chips`, { cls: "go" })}${btn("cashout-flow", `Cash out ${fmt(chips)} chips`)}${s.where === "base" ? btn("enter", "Enter the floor", { cls: "go" }) : ""}${S.currency === 1 ? btn("faucet", "Get 100 test USDT") : ""}</div>
     <small>Buying and cashing out happen off the floor. These buttons walk you through it step by step and ask before cancelling anything.</small>`}</div></div>
-  <div class="panel" style="margin-top:16px"><h2>Recent activity</h2>${S.history.length ? `<ul class="hist">${S.history.slice(0, 10).map((h) => `<li>${h}</li>`).join("")}</ul>` : "<p class=\"mute\">Nothing yet.</p>"}
-    <small>Program <a href="${explorerAccount(PROGRAM_ID)}" target="_blank" rel="noopener"><code>${PROGRAM_ID}</code></a></small></div>`;
+  <div class="panel" style="margin-top:16px"><small>Recent activity is in the menu on the left. Program <a href="${explorerAccount(PROGRAM_ID)}" target="_blank" rel="noopener"><code>${PROGRAM_ID}</code></a></small></div>`;
 }
 
 /** The guided buy / cash-out flow. It says what blocks each step and gives a button for it. Nothing is cancelled without a click. */
@@ -584,6 +584,13 @@ function modalHtml() {
     <div class="row" style="margin-top:12px"><button class="btn" data-act="close-modal">Close</button></div></div></div></div>`;
 }
 
+function activityHtml() {
+  return `<div class="modal-back" data-act="close-activity"><div class="modal" role="dialog" aria-label="Recent activity" data-act="noop">
+    <div class="modal-head"><h2>Recent activity</h2><button class="x" data-act="close-activity" aria-label="Close">&times;</button></div>
+    <div class="modal-body"><ul class="hist">${S.history.slice(0, 50).map((h) => `<li>${h}</li>`).join("")}</ul>
+    <div class="row" style="margin-top:12px"><button class="btn" data-act="close-activity">Close</button></div></div></div></div>`;
+}
+
 let lastHtml = "";
 let lastLayer = "";
 function render() {
@@ -609,10 +616,11 @@ function render() {
     chips: joined ? chipsOf(s!) : null, currency: S.currency,
     badges: s?.battles.length ? { play: "LIVE" } : s && s.openTables.length ? { play: String(s.openTables.length) } : undefined,
     sound: { open: S.soundOpen, ...getPrefs() },
+    activity: S.history,
     lowChips: joined && chipsOf(s!) < PACK_PRICE && r !== "cashier",
   }, `${statusHtml}${openNote(s, r)}${page}`);
   // Pop-ups live in their own layer, so a price tick behind them never restarts their animation.
-  const layer = (S.modal ? modalHtml() : "") + (S.flow && s?.player ? flowHtml(s) : "") + (S.result ? resultHtml(S.result) : "");
+  const layer = (S.modal ? modalHtml() : "") + (S.activityOpen ? activityHtml() : "") + (S.flow && s?.player ? flowHtml(s) : "") + (S.result ? resultHtml(S.result) : "");
   if (layer !== lastLayer) { lastLayer = layer; $("layer").innerHTML = layer; }
   document.documentElement.classList.toggle("lock", !!layer);
   if (html === lastHtml) return;
@@ -766,6 +774,8 @@ const ACTIONS: Record<string, (arg: string) => void> = {
   connect: () => { S.modal = true; },
   noop: () => {},
   "close-modal": () => { S.modal = false; },
+  activity: () => { S.activityOpen = true; document.body.classList.remove("nav-open"); },
+  "close-activity": () => { S.activityOpen = false; },
   "close-result": () => { S.result = null; },
   "pick-wallet": (name) => { S.modal = false; act(`Connect ${name}`, async () => { await connectWallet(name); }, { done: () => "Wallet connected." }); },
   disconnect: () => { act("Disconnect", async () => { await disconnectWallet(); }, { done: () => "Wallet disconnected." }); },
@@ -887,6 +897,6 @@ void seat;
 // Escape closes the top pop-up, except while a transaction is running (the pack screen handles its own Escape).
 addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (S.flow) ACTIONS["flow-close"]?.(""); else if (S.modal) ACTIONS["close-modal"]?.(""); else if (S.result) ACTIONS["close-result"]?.(""); else return;
+  if (S.flow) ACTIONS["flow-close"]?.(""); else if (S.modal) ACTIONS["close-modal"]?.(""); else if (S.activityOpen) ACTIONS["close-activity"]?.(""); else if (S.result) ACTIONS["close-result"]?.(""); else return;
   render();
 });
