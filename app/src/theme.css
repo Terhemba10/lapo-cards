@@ -353,3 +353,9 @@ html.lock, html.lock body { overflow: hidden; overscroll-behavior: none; }
 @keyframes from-right { from { transform: translateX(60px); opacity: 0 } }
 .tag-bot { display: inline-block; vertical-align: middle; margin-left: 8px; padding: 2px 9px; border-radius: 99px; font-size: 12px; font-weight: 800; letter-spacing: .06em; background: rgba(77, 210, 255, .16); border: 1px solid rgba(77, 210, 255, .55); color: #4dd2ff; }
 .bot-panel { border-color: rgba(77, 210, 255, .35); }
+.open-note { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(46, 229, 157, .45); background: rgba(46, 229, 157, .09); }
+.open-note .grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.dotlive { width: 9px; height: 9px; border-radius: 50%; background: #2ee59d; box-shadow: 0 0 0 4px rgba(46, 229, 157, .2); flex: none; }
+.x.sm { width: 28px; height: 28px; font-size: 18px; }
+.line.hl { border-color: #2ee59d; box-shadow: 0 0 0 2px rgba(46, 229, 157, .35); position: relative; }
+.tag-shared { position: absolute; top: -9px; left: 12px; padding: 1px 8px; border-radius: 99px; background: #2ee59d; color: #05261a; font-size: 11px; font-weight: 800; }

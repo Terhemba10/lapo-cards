@@ -110,6 +110,10 @@ Please read these; they are real.
 - **Devnet only.** Nothing here touches mainnet or real money. Practice mode is labelled SIMULATED.
 - **Old address.** https://pink-slips-phi.vercel.app still works. Its game wallets are separate (they are saved per web address), so nothing there carries over to Lapo Cards; cash out on the old site first if you used it.
 
+## Open tables, notices and sharing
+
+When another player has an open table, **Play** in the sidebar shows a count badge (or LIVE during a battle) and every page shows a small notice with a **Join** button. The notice sits in the page flow, never over buttons, can be hidden with the x, and never lists your own table. **Join** opens the Play page with that table at the top and a Challenge button. A waiting table has a **Share table** button that copies a link of the form `https://lapocards.vercel.app/#play?table=<address>`; it opens straight to that table, also for someone who has not joined yet (it then shows the steps to get set up and keeps the table at the top). If the table has been taken or cancelled, the page says so.
+
 ## The Bot (an opponent when nobody is online)
 
 **Play the Bot** on the Play page seats a computer opponent at your own table, so a solo player can battle. It is always labelled **Bot**, and it uses the same program, the same oracle prices and the same crank as a human opponent.

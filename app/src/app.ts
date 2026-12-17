@@ -47,6 +47,8 @@ const S = {
   /** When the player last saw an opponent join, for the short "opponent joined" moment. */
   joinedAt: 0,
   seenBattles: new Set<string>(),
+  /** Open-table notices the player closed. */
+  dismissed: new Set<string>(),
   /** Crank state per battle: "ok" or "failed". */
   cranks: new Map<string, "ok" | "failed">(),
   draw: null as Draw | null,
@@ -64,7 +66,10 @@ const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`;
 const unit = () => (S.currency === 0 ? "SOL" : "USDT");
 const chipsOf = (s: Snapshot) => (s.player ? s.player.chips[S.currency] : 0);
 const fmt = (n: number) => n.toLocaleString("en-US");
-const route = () => { const r = location.hash.slice(1); return ROUTES.includes(r) ? r : "home"; };
+const hashParts = () => { const [r, q = ""] = location.hash.slice(1).split("?"); return { r, q: new URLSearchParams(q) }; };
+const route = () => { const r = hashParts().r; return ROUTES.includes(r) ? r : "home"; };
+/** The table a shared link points at: #play?table=<address>. */
+const sharedAddr = () => hashParts().q.get("table");
 const link = (sig: string, rollup: boolean, label = "explorer") =>
   `<a href="${explorerTx(sig, rollup)}" target="_blank" rel="noopener">${label}</a>`;
 
@@ -259,7 +264,7 @@ function resultHtml(r: Result) {
 }
 
 function playPage(s: Snapshot) {
-  if (s.where !== "rollup" || !s.player) return setupPanel(s);
+  if (s.where !== "rollup" || !s.player) return sharedBox(s) + setupPanel(s);
   const p = s.player;
   const chips = p.chips[S.currency];
   const waiting = s.myTable?.status === "waiting";
@@ -281,11 +286,14 @@ function playPage(s: Snapshot) {
       <div class="seat"><div class="mini-card" style="display:flex;justify-content:center">${cardWith(s.myTable.cardA, { width: 100 })}</div><b>You</b><small>${esc(TIERS[STAKES.indexOf(s.myTable.stake)])} · ${fmt(s.myTable.stake)} chips · ${s.myTable.upA ? "▲ up" : "▼ down"}</small></div>
       <div class="vs">VS</div>
       <div class="seat empty"><div class="ghost-card" aria-hidden="true">?</div><b>Waiting for an opponent…</b><small>Anyone can take this seat</small></div></div>
-      <div class="row" style="justify-content:center;margin-top:12px">${btn("close", "Cancel my table")}</div></div>` : "";
-  const open = s.openTables.map((t) => {
+      <div class="row" style="justify-content:center;margin-top:12px">${btn("share", "Share table")}${btn("close", "Cancel my table")}</div>
+      <p class="mute" style="text-align:center;margin:8px 0 0"><small>Send the link: it opens straight to this table. <code>${esc(shareLink(s.myTable.address))}</code></small></p></div>` : "";
+  const shared = sharedAddr();
+  const ordered = [...s.openTables].sort((a, b) => Number(b.address === shared) - Number(a.address === shared));
+  const open = ordered.map((t) => {
     const need = p.chips[t.currency] < t.stake;
     const label = !card ? "Pick a card first" : need ? `Need ${fmt(t.stake)} ${t.currency === 0 ? "SOL" : "USDT"} chips` : `Challenge ${TOKEN_INFO[card.token].ticker} ${S.up ? "▲" : "▼"}`;
-    return `<div class="line"><div class="mini-card">${cardWith(t.cardA, { width: 72 })}</div>
+    return `<div class="line${t.address === shared ? " hl" : ""}">${t.address === shared ? `<span class="tag-shared">Shared table</span>` : ""}<div class="mini-card">${cardWith(t.cardA, { width: 72 })}</div>
       <div class="grow"><b>${TIERS[STAKES.indexOf(t.stake)] ?? ""} · ${fmt(t.stake)} ${t.currency === 0 ? "SOL" : "USDT"} chips</b><br><small>Opened by ${esc(short(t.creator.toBase58()))} · calls ${t.upA ? "▲ up" : "▼ down"}</small></div>
       ${btn("challenge", label, { arg: t.address, cls: "go sm", off: !card || need })}</div>`;
   }).join("") || `<p class="mute">No open tables right now. Open one, or use a second browser.</p>`;
@@ -295,7 +303,9 @@ function playPage(s: Snapshot) {
     <div><small>3. Your call</small><div class="row" style="margin-top:6px"><button class="chip ${S.up ? "on" : ""}" data-act="dir" data-arg="up">▲ Price goes up</button><button class="chip ${S.up ? "" : "on"}" data-act="dir" data-arg="down">▼ Price goes down</button></div></div></div>
     <div class="row" style="margin-top:14px">${waiting ? btn("close", "Cancel my open table") : btn("open", "Open a table", { cls: "go", off: seated || !card || chips < stake })}
       <small>${fmt(stake)} ${unit()} chips each · winner gets <b>${fmt(sp.payout)}</b> and both cards · 5% fee, 80% of it to the jackpot${!waiting && card && chips < stake ? ` · <span class="down">you have ${fmt(chips)}</span> ${btn("getchips", "Get chips", { cls: "sm get-chips" })}` : ""}</small></div></div>`;
-  return `${live}${waitingBox}${botBox}<div class="grid cols2 wide">${builder}<div class="panel"><h2>Open tables</h2><div class="list">${open}</div></div></div>`;
+  const gone = shared && !s.openTables.some((t) => t.address === shared) && s.myTable?.address !== shared
+    ? `<p class="status bad">The shared table is no longer open: someone joined it, or its owner cancelled it.</p>` : "";
+  return `${gone}${live}${waitingBox}${botBox}<div class="grid cols2 wide">${builder}<div class="panel"><h2>Open tables</h2><div class="list">${open}</div></div></div>`;
 }
 
 /** The "Play the Bot" panel: what the Bot is, its limits, and for every blocked state the reason with a button that fixes it. */
@@ -329,6 +339,35 @@ function botPanel(s: Snapshot, card: Card | undefined, stake: number) {
     <p class="mute" style="margin:0 0 8px">Nobody online? The Bot takes the other seat. It is a player controlled by the program, with no private key anywhere. After you lock in your card and call, the oracle's random number picks the Bot's card and its up or down call, so neither you nor anyone else can predict or time it. Battles against the Bot do not feed or win the jackpot and do not count towards your streak or record.</p>
     <p class="mute" style="margin:0 0 8px"><small>Bot bankroll: ${s.bot ? `${fmt(s.bot.chips)} SOL chips · ${s.bot.cards} cards` : "…"} · Limits per player: Bronze or Silver, SOL chips only, ${BOT_DAY_BATTLES} battles and ${BOT_DAY_STAKE} chips staked per 24 hours (${left} battles and ${fmt(leftStake)} chips left now), ${BOT_LIFETIME} battles in total.</small></p>
     <div class="row">${btn("playbot", table ? "Play the Bot at my open table" : "Play the Bot", { cls: "go", off: !!why })}${why ? `<small class="down">${why}</small>` : `<small>${table ? "Uses your open table." : `Opens a ${TIERS[S.tier]} table (${fmt(stake)} chips) and asks the Bot to sit.`}</small>`}${fix}</div></div>`;
+}
+
+const shareLink = (address: string) => `${location.origin}${location.pathname}#play?table=${address}`;
+
+/** A small notice in the page flow (never over buttons) when another player has an open table. Your own table is never listed. */
+function openNote(s: Snapshot | null, r: string) {
+  if (!s) return "";
+  const shared = sharedAddr();
+  const list = s.openTables.filter((t) => !S.dismissed.has(t.address));
+  if (!list.length) return "";
+  // On a shared link's own page the table is already shown in full.
+  const t = list.find((x) => x.address === shared) ?? list[0];
+  if (r === "play" && t.address === shared && list.length === 1) return "";
+  const more = list.length - 1;
+  const u = t.currency === 0 ? "SOL" : "USDT";
+  return `<div class="open-note" role="status"><span class="dotlive" aria-hidden="true"></span>
+    <span class="grow"><b>${esc(short(t.creator.toBase58()))}</b> has an open table: ${TOKEN_INFO[t.cardA.token].ticker} ${t.upA ? "▲" : "▼"} · ${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} · ${fmt(t.stake)} ${u} chips${more > 0 ? ` <small class="mute">+${more} more</small>` : ""}</span>
+    <a class="btn go sm" href="#play?table=${t.address}">Join</a><button class="x sm" data-act="dismiss-note" data-arg="${t.address}" aria-label="Hide this notice">&times;</button></div>`;
+}
+
+/** For someone who opened a shared link before getting set up. */
+function sharedBox(s: Snapshot) {
+  const a = sharedAddr();
+  if (!a) return "";
+  const t = s.openTables.find((x) => x.address === a);
+  if (!t) return `<p class="status bad">The shared table is no longer open: someone joined it, or its owner cancelled it.</p>`;
+  return `<div class="panel" style="margin-bottom:14px"><h3 style="margin-top:0">You were invited to a table</h3><div class="line hl"><div class="mini-card">${cardWith(t.cardA, { width: 72 })}</div>
+    <div class="grow"><b>${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} · ${fmt(t.stake)} ${t.currency === 0 ? "SOL" : "USDT"} chips</b><br><small>Opened by ${esc(short(t.creator.toBase58()))} · calls ${t.upA ? "▲ up" : "▼ down"}</small></div></div>
+    <p class="mute" style="margin:8px 0 0">Finish the steps below (join, chips, enter the floor), then press Challenge on this table. It stays at the top of your open tables.</p></div>`;
 }
 
 function myCardTiles(s: Snapshot) {
@@ -567,10 +606,10 @@ function render() {
   const html = shellHtml({
     route: r, wallet: wallet?.address ?? (joined ? game.me.publicKey.toBase58() : null), walletKind: wallet ? "wallet" : "game",
     chips: joined ? chipsOf(s!) : null, currency: S.currency,
-    badges: s?.battles.length ? { play: "LIVE" } : undefined,
+    badges: s?.battles.length ? { play: "LIVE" } : s && s.openTables.length ? { play: String(s.openTables.length) } : undefined,
     sound: { open: S.soundOpen, ...getPrefs() },
     lowChips: joined && chipsOf(s!) < PACK_PRICE && r !== "cashier",
-  }, `${statusHtml}${page}`);
+  }, `${statusHtml}${openNote(s, r)}${page}`);
   // Pop-ups live in their own layer, so a price tick behind them never restarts their animation.
   const layer = (S.modal ? modalHtml() : "") + (S.flow && s?.player ? flowHtml(s) : "") + (S.result ? resultHtml(S.result) : "");
   if (layer !== lastLayer) { lastLayer = layer; $("layer").innerHTML = layer; }
@@ -764,6 +803,15 @@ const ACTIONS: Record<string, (arg: string) => void> = {
   packcheck: () => act("Check pack", async () => { const d = await game.finishDraw("", 20_000); S.pulls.unshift(d); }, { done: () => "Your card arrived: see My Cards." }),
   open: () => { sfx("stake"); act("Open table", () => game.openTable(S.currency, S.tier, S.sel, S.up)); },
   close: () => act("Cancel table", game.closeTable),
+  share: async () => {
+    const t = S.snap?.myTable;
+    if (!t) return;
+    const link = shareLink(t.address);
+    try { await navigator.clipboard.writeText(link); status("Link copied. Anyone who opens it lands on your table."); }
+    catch { status(`Copy this link: <code>${esc(link)}</code>`); }
+    render();
+  },
+  "dismiss-note": (a) => { S.dismissed.add(a); },
   playbot: () => { sfx("stake"); act("Play the Bot", async () => {
     const s = S.snap!;
     if (s.botlog.state !== "rollup") await game.joinBotLog(s.botlog.state);
