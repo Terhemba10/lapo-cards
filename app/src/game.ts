@@ -2,11 +2,12 @@
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import * as anchor from "@anchor-lang/core";
 import {
-  ata, base, DELEGATION, er, FEEDS, pda, program, PROGRAM_ID, send, sleep, TOKEN_PROGRAM, VRF_QUEUE,
+  ata, base, crankFor, DELEGATION, er, FEEDS, HYDRA, HYDRA_VAULT, MAGIC, pda, program, PROGRAM_ID, send, sleep, TOKEN_PROGRAM, VRF_QUEUE,
 } from "./chain";
 import { gameWallet } from "./wallet";
 
-export { STAKES, TIERS, PACK_PRICE, SETTLE_WINDOW } from "./rules";
+import { FAIR_WINDOW_SLOTS, SETTLE_WINDOW, SLOT_DEADLINE } from "./rules";
+export { STAKES, TIERS, PACK_PRICE, SETTLE_WINDOW, FAIR_WINDOW_SLOTS } from "./rules";
 export const TOKENS = ["BTC", "ETH", "SOL", "BONK", "DOGE", "WIF", "PEPE", "JUP"];
 export const RARITIES = ["Common", "Rare", "Epic", "Legendary"];
 export const LAMPORTS_PER_CHIP = 100_000;
@@ -26,7 +27,11 @@ export interface PlayerState {
 export interface TableState {
   address: string; creator: PublicKey; challenger: PublicKey; stake: number; currency: number;
   status: "empty" | "waiting" | "live"; cardA: Card; cardB: Card; upA: boolean; upB: boolean;
-  startA: bigint; startB: bigint; endsAt: number;
+  startA: bigint; startB: bigint;
+  /** The end slot of a battle with the slot timer, or null for one that started before it. */
+  endSlot: number | null;
+  /** Unix seconds for a battle that started before the slot timer, else 0. */
+  endsAt: number;
 }
 export interface Snapshot {
   sol: number;
@@ -52,8 +57,34 @@ const decodeTable = (address: PublicKey, t: any): TableState => ({
   creator: t.creator, challenger: t.challenger, stake: t.stake.toNumber(), currency: t.currency,
   status: Object.keys(t.status)[0] as TableState["status"],
   cardA: t.cardA, cardB: t.cardB, upA: t.upA, upB: t.upB,
-  startA: BigInt(t.startA.toString()), startB: BigInt(t.startB.toString()), endsAt: t.endsAt.toNumber(),
+  startA: BigInt(t.startA.toString()), startB: BigInt(t.startB.toString()), ...deadline(BigInt(t.endsAt.toString())),
 });
+
+/** `ends_at` holds the end slot with a flag bit, or unix seconds for a battle that started before the slot timer. */
+function deadline(v: bigint): { endSlot: number | null; endsAt: number } {
+  return v & SLOT_DEADLINE ? { endSlot: Number(v & (SLOT_DEADLINE - 1n)), endsAt: 0 } : { endSlot: null, endsAt: Number(v) };
+}
+
+// The rollup's slot clock, kept from each read. Slots last about 10 ms but drift by roughly 10%.
+const clock = { slot: 0, at: 0, msPerSlot: 10 };
+function tickClock(slot: number) {
+  const now = Date.now();
+  if (clock.slot && slot > clock.slot && now - clock.at > 1000) {
+    const ms = (now - clock.at) / (slot - clock.slot);
+    if (ms > 4 && ms < 40) clock.msPerSlot = clock.msPerSlot * 0.7 + ms * 0.3;
+  }
+  if (slot >= clock.slot) { clock.slot = slot; clock.at = now; }
+}
+/** The rollup slot right now, between reads. */
+export const slotNow = () => clock.slot + (Date.now() - clock.at) / clock.msPerSlot;
+/** When a battle ends, in unix seconds (an estimate for the slot timer, which is counted in slots). */
+export const endsAtSec = (t: TableState) =>
+  t.endSlot === null ? t.endsAt : Date.now() / 1000 + ((t.endSlot - slotNow()) * clock.msPerSlot) / 1000;
+/** The settle window is over: only a refund is left. */
+export const isLate = (t: TableState) =>
+  t.endSlot === null ? Date.now() / 1000 > t.endsAt + SETTLE_WINDOW : slotNow() > t.endSlot + FAIR_WINDOW_SLOTS + 15;
+/** A rough guess at which phase of the window the battle is in. */
+export const slotsPastEnd = (t: TableState) => (t.endSlot === null ? 0 : slotNow() - t.endSlot);
 
 export async function read(): Promise<Snapshot> {
   const [sol, accounts, tokens] = await Promise.all([
@@ -69,11 +100,13 @@ export async function read(): Promise<Snapshot> {
     jackpot: [0, 0], prices: FEEDS.map(() => null),
   };
 
-  const [feeds, house, all] = await Promise.all([
+  const [feeds, house, all, slot] = await Promise.all([
     er.getMultipleAccountsInfo(FEEDS),
     onEr.account.house.fetchNullable(pda.house()),
     onEr.account.table.all(),
+    er.getSlot(),
   ]);
+  tickClock(slot);
   snap.prices = feeds.map((f) => (f && f.data.length >= 101 ? readI64(f.data, 73) : null));
   if (house) snap.jackpot = [house.jackpot[0].toNumber(), house.jackpot[1].toNumber()];
   const tables = all.map((x: any) => decodeTable(x.publicKey, x.account));
@@ -196,6 +229,20 @@ async function myCard(index: number): Promise<Card> {
   if (!card) throw new Error("you do not have that card");
   return card;
 }
+
+/** Schedules MagicBlock's crank that settles the battle at its end slot. A separate step from the challenge on purpose:
+ * a failing crank call cannot be caught on Solana, so it would take the challenge down with it. */
+export const scheduleSettle = async (t: TableState) => {
+  if (t.endSlot === null) throw new Error("this battle uses the old timer and has no crank");
+  return send(er, [await ix(onEr.methods.scheduleSettle().accountsPartial({
+    payer: owner, fuel: pda.fuel(), table: new PublicKey(t.address), playerA: pda.player(t.creator), playerB: pda.player(t.challenger),
+    house: pda.house(), feedA: FEEDS[t.cardA.token], feedB: FEEDS[t.cardB.token], crank: crankFor(t.creator, t.endSlot),
+    vault: HYDRA_VAULT, magicProgram: MAGIC, hydraProgram: HYDRA,
+  }))], me);
+};
+
+/** Whether the battle's crank exists on the rollup. */
+export const hasCrank = async (t: TableState) => t.endSlot !== null && (await er.getAccountInfo(crankFor(t.creator, t.endSlot))) !== null;
 
 export const settle = async (t: TableState) =>
   send(er, [await ix(onEr.methods.settle().accountsPartial({

@@ -39,13 +39,14 @@ const S = {
   withdrawTo: "",
   packStage: "idle" as "idle" | "opening" | "reveal",
   soundOpen: false,
+  /** Crank state per battle: "ok" or "failed". */
+  cranks: new Map<string, "ok" | "failed">(),
   draw: null as Draw | null,
   pulls: [] as Draw[],
   result: null as Result | null,
   series: null as null | { key: string; a: [number, number][]; b: [number, number][] },
 };
 let lastBattle: { t: TableState; prices: (bigint | null)[]; mine: boolean } | null = null;
-const autoSettled = new Set<string>();
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -193,10 +194,18 @@ function chartSvg(series: NonNullable<typeof S.series>, endsAt: number) {
     <path d="${path(series.b)}" fill="none" stroke="#4dd2ff" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>${dot(series.a, "#ff3d8b")}${dot(series.b, "#4dd2ff")}</svg>`;
 }
 
+/** What settles a battle, said plainly. */
+function crankNote(t: TableState) {
+  const c = S.cranks.get(t.address + t.endSlot);
+  return c === "ok" ? "Settled by a MagicBlock crank at the timer. No end price in time: both refunded"
+    : c === "failed" ? "No crank (scheduling failed): settle by hand in the first 0.3 s, or both are refunded"
+    : "Scheduling the settle crank…";
+}
+
 function battleHtml(s: Snapshot, t: TableState) {
   const now = Date.now() / 1000;
-  const left = Math.max(0, Math.ceil(t.endsAt - now));
-  const late = now > t.endsAt + SETTLE_WINDOW;
+  const left = Math.max(0, Math.ceil(game.endsAtSec(t) - now));
+  const late = game.isLate(t);
   const mine = t.creator.equals(game.me.publicKey);
   const sc = liveScores(t, s.prices);
   const circ = 2 * Math.PI * 56;
@@ -205,9 +214,9 @@ function battleHtml(s: Snapshot, t: TableState) {
   const other = mine ? t.challenger : t.creator;
   const sp = splitPot(t.stake);
   const u = t.currency === 0 ? "SOL" : "USDT";
-  const series = S.series && S.series.key === t.address + t.endsAt ? S.series : null;
+  const series = S.series && S.series.key === t.address + (t.endSlot ?? t.endsAt) ? S.series : null;
   const [mineSeries, theirSeries] = series ? (mine ? [series.a, series.b] : [series.b, series.a]) : [[], []] as [number, number][][];
-  const view = series ? chartSvg({ ...series, a: mineSeries, b: theirSeries }, t.endsAt) : "";
+  const view = series ? chartSvg({ ...series, a: mineSeries, b: theirSeries }, game.endsAtSec(t)) : "";
   return `<section class="arena">
     <div class="bar"><span class="live">${late ? "Expired" : left > 0 ? "Live battle" : "Settling"}</span>
       <span class="mute">${esc(TIERS[STAKES.indexOf(t.stake)] ?? "")} table · ${fmt(t.stake)} ${u} chips each · prices from the MagicBlock oracle</span></div>
@@ -223,7 +232,7 @@ function battleHtml(s: Snapshot, t: TableState) {
       ${fighter("r", short(other.toBase58()), them.card, them.up, them.start, them.r, them.r?.now ?? null)}
     </div>
     <div class="chart">${view || "<small>Chart starts with the first live reading.</small>"}<div class="legend"><span><i style="background:#ff3d8b"></i>You (${TOKEN_INFO[me.card.token].ticker} ${me.up ? "▲" : "▼"})</span><span><i style="background:#4dd2ff"></i>Opponent (${TOKEN_INFO[them.card.token].ticker} ${them.up ? "▲" : "▼"})</span><span>Score in bp, card bonus included</span></div></div>
-    <div class="pot"><span>Pot <b>${fmt(sp.pot)}</b></span><span>Fee 5% <b>${sp.jackpot + sp.house}</b></span><span>Winner gets <b style="color:var(--gold)">${fmt(sp.payout)}</b> and both cards</span><span>Unsettled ${SETTLE_WINDOW}s after the timer: both refunded</span></div>
+    <div class="pot"><span>Pot <b>${fmt(sp.pot)}</b></span><span>Fee 5% <b>${sp.jackpot + sp.house}</b></span><span>Winner gets <b style="color:var(--gold)">${fmt(sp.payout)}</b> and both cards</span><span>${t.endSlot === null ? `Unsettled ${SETTLE_WINDOW}s after the timer: both refunded` : crankNote(t)}</span></div>
   </section>`;
 }
 
@@ -398,7 +407,7 @@ function howPage() {
     ${step(3, "Open a pack", `${PACK_PRICE} chips for one random card from MagicBlock VRF. Odds: 60 Common, 25 Rare, 12 Epic, 3 Legendary.`)}
     ${step(4, "Battle", "Open a table or challenge one. Pick a card and call the price up or down. After 60 seconds the better move wins the pot minus 5%, and both cards.")}</div>
   <div class="grid cols2 wide" style="margin-top:16px">
-    <div class="panel"><h2>How a battle is scored</h2><p class="mute">Score = the real price move in your chosen direction (in basis points, 1 bp = 0.01%) + your card's rarity bonus. Common +0, Rare +1, Epic +3, Legendary +6 bp. Prices come from the MagicBlock oracle; the final price is read when the battle is settled, a moment after the timer. If nobody settles within ${SETTLE_WINDOW} seconds, both players get a refund.</p>
+    <div class="panel"><h2>How a battle is scored</h2><p class="mute">Score = the real price move in your chosen direction (in basis points, 1 bp = 0.01%) + your card's rarity bonus. Common +0, Rare +1, Epic +3, Legendary +6 bp. Prices come from the MagicBlock oracle; the final price is read when the battle is settled, a moment after the timer. A MagicBlock crank settles the battle at the timer, so nobody can pick a better moment. The end price is the first oracle update after the timer (within 0.3 seconds), and if there is none both players get a refund.</p>
       <p class="mute" style="margin-bottom:0">Low-priced tokens such as BONK and PEPE move in coarse price steps (the oracle price has 8 decimals), so their scores jump in larger steps.</p></div>
     <div class="panel"><h2>Fees and the market</h2><p class="mute">Every pot and every market sale pays a 5% fee. 80% of it feeds the jackpot, 20% goes to the house. You see the fee and what you receive before you list or stake.</p>
       <p class="mute" style="margin-bottom:0">Practice mode is a simulation with made-up prices. Everything else here runs on devnet, and every action shows its transaction link.</p></div></div>
@@ -470,6 +479,7 @@ async function refresh() {
     trackBattle(before, snap);
     if (S.sel >= (snap.player?.cards.length ?? 0)) S.sel = 0;
     render();
+    ensureCrank(snap);
     autoSettle(snap);
   } catch (e) {
     status(`Network is slow or unreachable, retrying… <small>${esc(e instanceof Error ? e.message : String(e))}</small>`, true);
@@ -483,10 +493,10 @@ function trackBattle(before: Snapshot | null, after: Snapshot) {
   const now = Date.now() / 1000;
   const t = after.battles[0];
   if (t) {
-    const key = t.address + t.endsAt;
+    const key = t.address + (t.endSlot ?? t.endsAt);
     if (!S.series || S.series.key !== key) S.series = { key, a: [], b: [] };
     const sc = liveScores(t, after.prices);
-    if (sc.a && sc.b && now <= t.endsAt + 1) {
+    if (sc.a && sc.b && now <= game.endsAtSec(t) + 1) {
       S.series.a.push([now, Number(sc.a.total) / 1e4]);
       S.series.b.push([now, Number(sc.b.total) / 1e4]);
     }
@@ -499,14 +509,16 @@ function trackBattle(before: Snapshot | null, after: Snapshot) {
   // Fresh prices read just after settlement: a closer match to the price the program used than the last tick of the battle.
   const sc = liveScores(ended, after.prices);
   const [me, them] = mine ? [sc.a, sc.b] : [sc.b, sc.a];
-  const late = Date.now() / 1000 > ended.endsAt + SETTLE_WINDOW;
+  // Equal scores are a draw. Anything else without a winner means no fair end price arrived, and both were refunded.
+  const equal = !!(me && them && me.total === them.total);
+  const late = ended.endSlot === null ? Date.now() / 1000 > ended.endsAt + SETTLE_WINDOW : !equal;
   const kind = b.wins > a.wins ? "win" : b.losses > a.losses ? "lose" : late ? "refund" : "draw";
   const fee = splitPot(ended.stake);
   const jackpotHit = kind === "win" && a.streak + 1 >= JACKPOT_STREAK;
   S.result = {
     kind, mine: mine ? ended.cardA : ended.cardB, theirs: mine ? ended.cardB : ended.cardA,
     text: kind === "win" ? `+${fmt(fee.payout)} chips${jackpotHit ? " and the JACKPOT" : ""} · you keep both cards`
-      : kind === "lose" ? `You lost ${fmt(ended.stake)} chips and your card` : kind === "refund" ? "Nobody settled within 15 seconds, so both stakes and cards were returned" : "Equal scores: stakes and cards returned",
+      : kind === "lose" ? `You lost ${fmt(ended.stake)} chips and your card` : kind === "refund" ? (ended.endSlot === null ? "Nobody settled within 15 seconds, so both stakes and cards were returned" : "No fair end price arrived in time, so both stakes and cards were returned") : "Equal scores: stakes and cards returned",
     mineScore: me ? bp(me.total) : "n/a", theirScore: them ? bp(them.total) : "n/a",
   };
   sfx(kind === "win" ? (jackpotHit ? "jackpot" : "win") : kind === "lose" ? "lose" : "even");
@@ -515,13 +527,34 @@ function trackBattle(before: Snapshot | null, after: Snapshot) {
   S.series = null;
 }
 
-/** Settles as soon as the timer ends. Anyone may settle, and only one attempt succeeds. */
-function autoSettle(s: Snapshot) {
-  const now = Date.now() / 1000;
+const crankTried = new Set<string>();
+/** Makes sure a live battle has its crank. Anyone may schedule it, so both players' browsers try. */
+function ensureCrank(s: Snapshot) {
   for (const t of s.battles) {
-    const key = `${t.address}:${t.endsAt}`;
-    if (S.busy || now < t.endsAt + 1 || now > t.endsAt + SETTLE_WINDOW || autoSettled.has(key)) continue;
-    autoSettled.add(key);
+    if (t.endSlot === null) continue;
+    const key = t.address + t.endSlot;
+    if (crankTried.has(key)) continue;
+    if (game.slotsPastEnd(t) > -150) { crankTried.add(key); if (!S.cranks.has(key)) S.cranks.set(key, "failed"); continue; } // too close to the end to schedule
+    crankTried.add(key);
+    game.hasCrank(t)
+      .then((has) => has ? "ok" as const : game.scheduleSettle(t).then(() => { S.history.unshift("Settle crank scheduled"); return "ok" as const; }))
+      .catch((e) => { S.history.unshift(`Settle crank not scheduled: ${esc(String(e?.message ?? e))}. The battle can still be settled by hand.`); return "failed" as const; })
+      .then((state) => { S.cranks.set(key, state); render(); });
+  }
+}
+
+const settleTried = new Map<string, number>();
+/** A fallback only: the crank normally settles at the timer. Anyone may call settle, and the end price does not depend on who does. */
+function autoSettle(s: Snapshot) {
+  const now = Date.now();
+  for (const t of s.battles) {
+    const key = t.address + (t.endSlot ?? t.endsAt);
+    if (S.busy || (settleTried.get(key) ?? 0) > now - 1500) continue;
+    if (t.endSlot === null) {
+      const sec = now / 1000;
+      if (sec < t.endsAt + 1 || sec > t.endsAt + SETTLE_WINDOW || settleTried.has(key)) continue;
+    } else if (game.slotsPastEnd(t) < 45) continue; // the crank settles about 30-40 slots after the end; this only covers a missed crank
+    settleTried.set(key, now);
     game.settle(t).then((sig) => { S.history.unshift(`Settled · ${link(sig, true)}`); if (S.result) S.result.signature = sig; }).catch(() => {}).finally(refresh);
   }
 }
@@ -618,7 +651,7 @@ addEventListener("hashchange", () => { render(); scrollTo(0, 0); if (route() ===
 
 wireMenu();
 // The last 10 seconds of a battle tick once a second.
-setInterval(() => { const t = S.snap?.battles[0]; tickWatcher(t ? Math.ceil(t.endsAt - Date.now() / 1000) : null); }, 250);
+setInterval(() => { const t = S.snap?.battles[0]; tickWatcher(t ? Math.ceil(game.endsAtSec(t) - Date.now() / 1000) : null); }, 250);
 // The sprite and menu are wired once. Everything else is drawn from state.
 onWalletsChanged(() => { reconnect().then(render); render(); });
 reconnect().then(render);
@@ -626,7 +659,7 @@ render();
 refresh();
 setInterval(() => {
   render();
-  if (S.snap) autoSettle(S.snap);
+  if (S.snap) { ensureCrank(S.snap); autoSettle(S.snap); }
   if (document.visibilityState === "visible") refresh();
 }, 1500);
 void seat;

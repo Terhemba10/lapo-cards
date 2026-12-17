@@ -41,7 +41,20 @@ export const pda = {
   faucet: () => seeds(text("faucet")),
   player: (owner: PublicKey) => seeds(text("player"), owner.toBytes()),
   table: (owner: PublicKey) => seeds(text("table"), owner.toBytes()),
+  fuel: () => seeds(text("fuel")),
 };
+
+// MagicBlock's crank program on the rollup (Hydra), its rent vault, and the magic program.
+export const HYDRA = new PublicKey("eHyd5BU8QffvHi4GnXwxrK4WpS7pM2x9UGKHBWii7mf");
+export const HYDRA_VAULT = new PublicKey("MagicVau1t999999999999999999999999999999999");
+export const MAGIC = new PublicKey("Magic11111111111111111111111111111111111111");
+/** One crank per battle: the table owner's key with the end slot mixed into its first 8 bytes. */
+export function crankFor(creator: PublicKey, endSlot: number): PublicKey {
+  const seed = creator.toBytes();
+  let n = BigInt(endSlot);
+  for (let i = 0; i < 8; i++) { seed[i] ^= Number(n & 0xffn); n >>= 8n; }
+  return PublicKey.findProgramAddressSync([text("crank"), pda.fuel().toBytes(), seed], HYDRA)[0];
+}
 
 /** Same order as TOKENS in rules.rs. */
 export const FEEDS = [1, 2, 6, 9, 13, 10, 4, 92].map(

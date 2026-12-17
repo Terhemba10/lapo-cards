@@ -9,6 +9,10 @@ export const JACKPOT_SHARE_BPS = 8000;
 export const JACKPOT_STREAK = 5;
 export const BATTLE_SECONDS = 60;
 export const SETTLE_WINDOW = 15;
+/** The slot timer (see rules.rs): a battle lasts 6,000 rollup slots (about 60 s), and the end price is a feed update in the 30 slots after. */
+export const BATTLE_SLOTS = 6_000;
+export const FAIR_WINDOW_SLOTS = 30;
+export const SLOT_DEADLINE = 1n << 62n;
 
 /** `score` in rules.rs. BigInt division truncates toward zero, like Rust's i128 division. */
 export function score(start: bigint, end: bigint, up: boolean, rarity: number): bigint {
