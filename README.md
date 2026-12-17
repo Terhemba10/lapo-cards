@@ -85,7 +85,7 @@ See [docs/TEST-RESULTS.md](docs/TEST-RESULTS.md) for every result and signature.
 - Rule unit tests: 7 of 7 pass.
 - Two-wallet end-to-end: 29 of 29 pass. Market tests on the rollup: 25 of 25 pass.
 - Score maths against real battles: in four real devnet battles with mixed tokens, rarities and calls, the winner computed by `app/src/rules.ts` matched the program's result every time. Details in the test results.
-- 5-win jackpot payout on the test-USDT table: see the test results for the signatures.
+- 5-win jackpot payout on the test-USDT table: **passed** on devnet. Five straight wins took a 284-chip jackpot to 0, paid it to the winner and reset the streak (signatures in the test results). To force five wins the test used the settle-timing limit below, and it took seven attempts because a loss resets the streak.
 - Live site (https://lapocards.vercel.app), two browsers: join, buy chips (SOL), enter the floor, VRF pack (double click opens one), open / cancel / reopen a table, challenge, refresh mid-battle, battle with a winner, late refund (double click, one transaction), market list / cancel / buy (double click, one purchase), leave, cash out, withdraw, rejected wallet request (with a SIMULATED wallet), phone width 375 px on every page.
 - **Not yet tested with a real Phantom (or other browser-wallet) extension.** The connect / send / withdraw path is tested only with a simulated wallet that rejects the signature. That test is planned with the project owner.
 

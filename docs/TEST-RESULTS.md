@@ -1,10 +1,58 @@
-# Lapo test results, 17 Dec 2026 (devnet only; the app was then named Pink Slips)
+# Lapo Cards test results (devnet only)
 
-Site: https://pink-slips-phi.vercel.app
+The first section below is the retest of the **new site, https://lapocards.vercel.app** (17 Dec 2026, UTC). Everything after it was run on the first version of the app, under its old name Pink Slips (https://pink-slips-phi.vercel.app, still online), against the same program.
+
+Old site
 Program: `FumJ9JdqKD2LoVM1uP85dFtNZWwrdyeepvAanFWDNaft`
 Upgrade with the market: `3GCLmzuxsMAUFy2JQAVKe4Y89A4xacAwS5cKkQLtrTMqPxVUMuYs9LB5TA87PKRJNM7oYkJAYw95SFcAhF18yfm7`
 
-## Live site (browser)
+## New site: https://lapocards.vercel.app (browser, two players)
+
+| Test | Result | Transactions |
+|---|---|---|
+| Connect, join the game, buy 1,000 SOL chips, enter the floor (both players) | PASS | join [`23X2dQhc1T…`](https://explorer.solana.com/tx/23X2dQhc1TDrSuUmVbgQMJYZGrFQRr715KJspxQgHpgvZUmtJwJyuwRKams5yBptWfNqJJxpBFpLmUJUmX5toFy4?cluster=devnet), buy [`TUJx9zvnxi…`](https://explorer.solana.com/tx/TUJx9zvnxiFBgBocUDaZW8zqHoLyGFkfSgPLyBYcanBRqcVbqLEouhMTLmiqNiqv2pVREMJdm5DGowRdXZgBKqf?cluster=devnet), enter [`5kUNQUYSKn…`](https://explorer.solana.com/tx/5kUNQUYSKnVTK8DawfRqYuFYXjqNv1aNpqwxG9hzkwHQsV8az3rtA9V74hVpWkkVfdxh83oWZDZ2A5NLpCdiLW46?cluster=devnet) |
+| Open a table, cancel it, reopen it (double click opens one) | PASS | open [`67eG9FWiFn…`](https://explorer.solana.com/tx/67eG9FWiFnVopXtfx8NHmg7hFh2hcH12d5go8d8jPURxznd3o4dJtoxE3KatnSrSPLt8MzxJJpSbBjv1e4F66KLZ?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), cancel [`43o1LUctvf…`](https://explorer.solana.com/tx/43o1LUctvf1L8tv9SFk75GA6t9feJuMDZgEnWgZt1P2Za83jdNToBXJJPV8WVUAkBowhKY8hvpYGCbq5g2v1t2zZ?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), reopen [`43ePhjVAgp…`](https://explorer.solana.com/tx/43ePhjVAgpZzuA5ERxnP9FawfANJeBJKmTMNXJvpu3kmFC5edHePX9FtTEHHesGvpbWuPn73qQt8nQkct9U5CaPL?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+| Challenge, battle screen, refresh mid-battle (restored with countdown), auto-settle, win / lose screen | PASS | challenge [`vLykDqtCEi…`](https://explorer.solana.com/tx/vLykDqtCEifnR8VDyaWasSe23ZnUMT2iFG8XHgUsF9YfJtNXBuWto9yRPgNUo8dHrgEwhaMYNzdgUq31mdb7ArN?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), settle [`2n23aB5ok3…`](https://explorer.solana.com/tx/2n23aB5ok3rTwBPLyt9nQua47swWQwpFhEBjccpaxL3TdY8doJT1yyQQRsm4VHeQPedWvoECzTLRtAvLdz65P85H?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app). Winner chips 1,000 → 1,045 (+95 −50), as the pot maths says. |
+| VRF pack, both players (double click opens one pack) | PASS | seat 1 [`4J6hbGCjQK…`](https://explorer.solana.com/tx/4J6hbGCjQKaNEwoUUXjWqSoQwXFVKjHAGHRqgL2unsZSBbYAVZ8T5CtiVJ6knuhXBJJrduf2M6tLKMYrUBQws7ex?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), seat 2 [`3sryDsTxVp…`](https://explorer.solana.com/tx/3sryDsTxVpDCCTnUDoXWKFoonZEMXiN55SKFAJACYD4oaMGFq37qqtEzcaooxbyWxHpfFqFyhf5FcN3XkcJPbJPT?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+| Market: list (double click lists once), buy (double click buys once), cancel | PASS | list [`2bw2eAjWgh…`](https://explorer.solana.com/tx/2bw2eAjWghLvncNP7VAgcaZ1dfW85hUREJrttGETUhZXurwR5gYbnbKeeaZzzDegWnW52vX4Ai6RxLJqGp6j6znG?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), buy [`4TMkvuNX26…`](https://explorer.solana.com/tx/4TMkvuNX26ubG3tRXCnQBbJxhzKh2kPfqXY3KVfpiXfr8C6MuEtADLnmVNQRyonsPg5p7L6ZacSTgza6URdGX1e6?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), cancel [`3Hwm3fsYjM…`](https://explorer.solana.com/tx/3Hwm3fsYjM7NHexTfmaeLxG1gJ1cu8b9sd2Fj5wCkH2sTCBjYRB6wcjXQZu4fv2Dspxs8N9MCekaLK4owZVyV7DJ?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app). Fee shown before listing: 6 of 120 chips, seller receives 114. |
+| Leave the floor, cash out 680 chips (= 0.068 SOL), withdraw SOL to a typed address (double click sends once) | PASS | leave [`RSkDmCqqH3…`](https://explorer.solana.com/tx/RSkDmCqqH3Q37hDPm1ZuHYwzn8bXGpkXMtjF2YrqiC6XGGqRaiVatXa8MseUPu9bt7rMLqhLQ9Pdb9eH1QwLcZh?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), cash out [`24pXR2X8r8…`](https://explorer.solana.com/tx/24pXR2X8r87QV7KAqfjabUyurrqJ7taxJLqCVkQK98TaxzQkxzigeDJvrCihgrs4kMC9mc7shmYGaAfuerDuiVYg?cluster=devnet), withdraw [`2MxeVT4G8v…`](https://explorer.solana.com/tx/2MxeVT4G8vnmPiq6cYRt62N6wJLipxyvDay9VNNaJJUD1eDQHP7RhDh1WSp6NWv4ht4izQu51ECxzzReWzsSLYzy?cluster=devnet). Balance rose by 0.0683 SOL. |
+| Late refund: nobody settles for more than 15 s, screen shows EXPIRED and a "Refund both" button, double click sends one transaction, stake returned (345 → 395 chips) | PASS | refund [`4d8MRJjZpi…`](https://explorer.solana.com/tx/4d8MRJjZpiT8yU3UAfTmYMpzJ8B6qdHsgFdwLPtJDtwqqfpBafusc7eALapCY1NB9ii26nw49Nw7jp6BuVh3TgZc?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app). The result screen first said DRAW with scores; fixed to say REFUNDED, redeployed. |
+| Leave, cash out and withdraw at the end (both players) | PASS | seat 1 leave [`5ZVQ5KnuRP…`](https://explorer.solana.com/tx/5ZVQ5KnuRPkvM9Wb8SMnswzxAo79Eo12Fu3ESyAiGsapMx8Xu6nHtzn6yHcc6GFNN91v1P1yjzQpbw4zyApEpyBU?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), cash out [`cumeLuGGea…`](https://explorer.solana.com/tx/cumeLuGGeapKvhBSd2SCDKSrMTf8YwjpRyTM9y9xWjnZAwJs7nrj1CFpMT5n7btp9jbXcd4E3LmHC8xSSUiowK3?cluster=devnet); seat 2 leave [`4U9obzxGj6…`](https://explorer.solana.com/tx/4U9obzxGj6wvMGwAnMYhfEvSdW8vVkv7TUPaRtpZUpF8tMfibKbHAasVtMT5CSoF6BrvTNmvfMPKxDD4HVLS3zdQ?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), cash out [`2EqhxgjWyV…`](https://explorer.solana.com/tx/2EqhxgjWyVxMgtch7ZG3SHLhD5VBVfMcTJ9fgAPWz5u8oaZJMqf11hd7X9hmErjZnaFBDVy8yYL5JaVF8RJWnwo8?cluster=devnet) |
+| Rejected wallet request, with a SIMULATED wallet | PASS | No transaction. Message shown: "you declined it in your wallet. Nothing was sent." |
+| Home page: featured cards never cover text, price strip never clips, tiny prices show digits (BONK 0.0001893, PEPE 0.0003751) | PASS | Overlap and clip checker run at 360, 420, 600, 700, 821, 900, 1001, 1100, 1180, 1182, 1250, 1400, 1600 and 1900 px wide. It found an overlap at 1001 px (fixed by stacking the hero up to 1180 px) and the check then passed at every width. |
+| Phone width 375 px: every page has no sideways scroll, menu opens | PASS | All eight pages, checked with a script. Screenshot check, no transaction. |
+| Not tested | OPEN | A real Phantom / browser-wallet extension (connect, send SOL in, withdraw back). Planned with the project owner. |
+
+## Score maths against real battles (devnet, scripts/battle-proof.mjs phase A)
+
+Four real battles on the rollup between players holding VRF-pack cards of different tokens, rarities and calls. Just before and just after each settle transaction the script read the oracle prices (both feeds in one request) and scored both sides with `app/src/rules.ts`, the same file the web app uses and a mirror of `score` in `rules.rs`. The "just before / just after" pair brackets the price the program used, which is read at the moment it settles. The winner the app computed matched the winner the program recorded in **4 of 4** battles (both brackets agreed in every one). The numbers include the rarity bonus (Rare +1 bp, Epic +3 bp).
+
+| Cards and calls | App score before / after settle | Program winner | Settle |
+|---|---|---|---|
+| PEPE common, up, start 0.00037390 | WIF common, up, start 0.10877037 | A +2.94 / +3.74 bp, B +0.04 bp | A | [`2fNqzT1jYp…`](https://explorer.solana.com/tx/2fNqzT1jYpaS7NFRp35jgbGBX6NMyrvzCF6CKoyewQZPoaYAUb8tDpCJrj9TTQsjxQKFxTVZt5sccxZYKiQ5XHQA?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+| PEPE common, down, start 0.00037392 | JUP rare, up, start 0.19172630 | A −3.21 / −1.87 bp, B +0.34 / +0.29 bp | B | [`ciPnYPE8z3…`](https://explorer.solana.com/tx/ciPnYPE8z3s1UHromeGuQah7GNaggjtkUZ3maMJjB8bhHw3qhaHDuekAwLbSXP2mtym6h1QNjN2BsEYj1p2J3Cn?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+| JUP common, up, start 0.19172635 | DOGE common, down, start 0.04547526 | A −0.67 / −0.72 bp, B +7.19 / +7.22 bp | B | [`2y76j1kGaw…`](https://explorer.solana.com/tx/2y76j1kGawLV2VU34YkpZC9Rh5Bff1tby1FB2aumM6Rs7Pm65f1LmQupn75Xw3DyVgzam7ft6E9uRRRPjgvLFg2M?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+| ETH epic, down, start 1,403.27294722 | WIF epic, down, start 0.10877070 | A +0.81 / +0.85 bp, B +2.99 bp | B | [`5YyMWA4NgB…`](https://explorer.solana.com/tx/5YyMWA4NgBfwcPmFyug7FhFaXkWCaauJJg2hKcWUopzfWkpmxyMMS5pXaEVPGivpn69Jnuo3awtrLdEbdkYEhGfR?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+
+An earlier run of the same check had one battle marked "not decisive": two identical cards (PEPE epic, up, same start) came out as a draw on chain, which is correct for equal scores. The script had read the two feeds in two separate requests, so the oracle moved between them. It now reads both in one request.
+
+Reading the same numbers off the live site: in a real battle, BONK common calling up, start 0.00018929, now 0.00018921, showed −4.23 bp, and WIF epic with a flat price showed +3.00 bp (0 move + 3 bp bonus). Both match the formula. The result screen now says "Reading just after settlement", because the program does not store the end price it used.
+
+## Jackpot payout (devnet, scripts/battle-proof.mjs phase B, test-USDT table)
+
+One winner beat five different challengers in a row at the Bronze table (50 chips each). To make winning likely, the script watched the oracle and settled during the 15-second window at a moment when the app's score maths said the winner was ahead. That uses the settle-timing limit described in the README; it is how the test forces five wins. The winner reached five in a row once. Six earlier attempts over several runs ended at 0 to 3 wins when a loss reset the streak; the payout came on attempt 2 of the last run. The script retries with fresh wallets each time and returns the SOL of every attempt.
+
+| Battle | Winner's streak | USDT jackpot (chips) | Settle |
+|---|---|---|---|
+| 1 | 0 → 1 | 268 → 272 | [`28eiEeVnv4…`](https://explorer.solana.com/tx/28eiEeVnv4STMohKroZd6QJHmYR6vKWRMas3zkpBoTV3UjtovbnGRTfRqKymPUoas76TbZnWn89bbg6ktgKnGcZy?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+| 2 | 1 → 2 | 272 → 276 | [`3FudqnJn8H…`](https://explorer.solana.com/tx/3FudqnJn8HfkTxgBjCNxo7UnS865ZL1qZqeodyYDEFcuFte88dB1BkoRPwAZJWtM4wvvYW6yz6oFgQY8EnpF2UEf?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+| 3 | 2 → 3 | 276 → 280 | [`3uZDcBs8cm…`](https://explorer.solana.com/tx/3uZDcBs8cmxxx2YvDGobeBM1Ky7jSzNptT681E4HamEXHaVKwMwPp3xBXQBkprYLCQKZQTpTRYgQYJBb563shzhK?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+| 4 | 3 → 4 | 280 → 284 | [`5AasDZRrES…`](https://explorer.solana.com/tx/5AasDZRrESZFiAVBCyYB3CGm4Qy2JTepmbgARZHNEkLM5BN6YzsRny3WJhGAzbSbgEoGEX94zgtkWY2LTh9jtbar?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+| 5 | **4 → 0 (reset)**, 5 wins | **284 → 0 (paid out)** | [`43xx9oGcqB…`](https://explorer.solana.com/tx/43xx9oGcqBvp2kSAVcjWVbDoRk6QLZeBfsGnfKRV2NYdg53kAh6EiRWgXkQ2NBT9kyroAsAaSK8ULaJoe8iE8mcW?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app) |
+
+**Result: PASS.** On the fifth win the winner's chips rose by 333 net: pot payout 95 + jackpot 284 + this battle's own 4-chip cut − the 50-chip stake paid at the challenge = 333. The jackpot dropped to 0 and the streak reset to 0. (The script's own check first compared the gain without the stake and reported a mismatch; the arithmetic above is what the chain did, and the check is fixed in `scripts/battle-proof.mjs`.) All test wallets then left the floor, cashed out and returned their SOL to the admin wallet.
+
+## Old site (first version, browser)
 
 | Test | Result | Transactions |
 |---|---|---|

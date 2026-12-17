@@ -87,8 +87,9 @@ async function attemptB(attempt) {
       if (wAfter.wins !== wBefore.wins + 1) { log("  streak broken: starting a new attempt"); return false; }
     }
     const last = wins[4], sp = splitPot(50);
-    const expected = sp.payout + last.jBefore + sp.jackpot;
-    log(`  5th win: winner chips gained ${last.gain} (pot payout ${sp.payout} + jackpot ${last.jBefore} + this battle's cut ${sp.jackpot} = ${expected}); jackpot after ${last.jAfter}; streak reset to ${last.streak}`);
+    // The gain is measured after the 50-chip stake left the winner's balance at the challenge.
+    const expected = sp.payout + last.jBefore + sp.jackpot - 50;
+    log(`  5th win: winner chips gained ${last.gain} (pot payout ${sp.payout} + jackpot ${last.jBefore} + this battle's cut ${sp.jackpot} - 50 stake = ${expected}); jackpot after ${last.jAfter}; streak reset to ${last.streak}`);
     assert.equal(last.gain, expected, "jackpot payout amount");
     assert.equal(last.jAfter, 0, "jackpot emptied");
     assert.equal(last.streak, 0, "streak reset");
