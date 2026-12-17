@@ -646,6 +646,16 @@ function activityHtml() {
     <div class="row" style="margin-top:12px"><button class="btn" data-act="close-activity">Close</button></div></div></div></div>`;
 }
 
+/** Recent activity survives a reload: it is kept in this browser, per game wallet, the latest 50 entries. */
+let historyLoaded = false;
+function syncHistory() {
+  try {
+    const key = `lapo-activity-${game.me.publicKey.toBase58()}`;
+    if (!historyLoaded) { historyLoaded = true; const old = JSON.parse(localStorage.getItem(key) ?? "[]"); if (Array.isArray(old)) S.history = [...S.history, ...old.filter((x) => typeof x === "string" && !S.history.includes(x))]; }
+    localStorage.setItem(key, JSON.stringify(S.history.slice(0, 50)));
+  } catch { /* storage may be blocked: the list then lives for this visit only */ }
+}
+
 let lastHtml = "";
 let lastLayer = "";
 function render() {
@@ -666,6 +676,7 @@ function render() {
   })();
   setBattle(!!s?.battles.length);
   const statusHtml = S.status.html ? `<p class="status ${S.status.bad ? "bad" : ""}" role="status" aria-live="polite">${S.status.html}</p>` : "";
+  syncHistory();
   const html = shellHtml({
     route: r, wallet: wallet?.address ?? (joined ? game.me.publicKey.toBase58() : null), walletKind: wallet ? "wallet" : "game",
     chips: joined ? chipsOf(s!) : null, currency: S.currency,

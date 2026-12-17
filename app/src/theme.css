@@ -373,3 +373,5 @@ html.lock, html.lock body { overflow: hidden; overscroll-behavior: none; }
 .recent-head h3 { margin: 0; }
 .recent-head span { color: var(--pink); font-weight: 700; font-size: 13px; }
 .recent-head:hover span { text-decoration: underline; }
+.recent { flex: none; overflow: visible; } .side .foot { flex: none; }
+.recent-head { min-height: 34px; }
